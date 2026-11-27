@@ -12,7 +12,7 @@ it('infers domain scope without confusing supplier stock with internal stock', (
   for (const query of ['which supplier has elden ring stock?', 'wholesale prices', 'vendor delivery times', 'lead-time comparison', 'restock GTA 6', 'Apex quotes']) expect(inferDomainRoute(query, ['Apex'])).toBe('supplier');
   for (const query of ['do you have elden ring stock?', 'our stock', 'inventory summary', 'store price comparison', 'available games', 'full catalog']) expect(inferDomainRoute(query)).toBe('inventory');
   for (const query of ['Compare our stock and supplier delivery', 'store stock vs supplier stock', 'stock in our warehouse and vendors', 'check our inventory and restocking sources']) expect(inferDomainRoute(query)).toBe('both');
-  expect(inferDomainRoute('supplier refund policy')).toBe('policy'); expect(inferDomainRoute('Weather today')).toBeNull();
+  expect(inferDomainRoute('supplier refund policy')).toBe('supplier'); expect(inferDomainRoute('Weather today')).toBeNull();
   expect(inferDomainRoute('Apex stock', [''])).toBe('inventory');
 });
 it('maps semantic routes through registered strategies and fails closed for missing roles', () => {

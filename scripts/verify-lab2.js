@@ -38,9 +38,13 @@ await json(`${backend}/api/products/summary`);
 assert.equal((await fetch(`${manager}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: '' }) })).status, 400);
 assert.equal((await fetch(`http://127.0.0.1:${process.env.INVENTORY_FE_PORT || 5173}`)).status, 200);
 console.log('PASS: five-service startup, registry health, read-only supplier APIs, normalized lookup, totals, ties, partial outage, input validation, and UI HTTP response.');
-if (!process.argv.includes('--chat') && !process.argv.includes('--updated')) process.exit();
+if (!process.argv.includes('--chat') && !process.argv.includes('--updated') && !process.argv.includes('--priority')) process.exit();
 const elden = (await json(`${backend}/api/products/search?name=elden%20ring`)).find((item) => item.name === 'Elden Ring');
-const cases = process.argv.includes('--updated') ? [
+const cases = process.argv.includes('--priority') ? [
+  { query: 'which supplier has minecraft stock?', routes: ['delegate_to_supplier_agent'], fragments: [], missing: 'minecraft', exclude: totals.suppliers.flatMap((supplier) => supplier.products.map((item) => item.name)) },
+  { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], fragments: ['GTA 6', '40 units', '75 units', suppliers[1].name], natural: true },
+  { query: 'We are low on GTA 6—check our stock and which supplier can restock it fastest.', routes: ['delegate_to_inventory_agent', 'delegate_to_supplier_agent'], fragments: ['GTA 6', '3 units', suppliers[1].name], hybrid: true }
+] : process.argv.includes('--updated') ? [
   { query: 'which supplier has elden ring stock?', routes: ['delegate_to_supplier_agent'], fragments: ['Elden Ring', '60 units', '45 units'] },
   { query: 'do you have elden ring stock?', routes: ['delegate_to_inventory_agent'], fragments: ['Elden Ring', `${elden.stock} units`] },
   { query: 'List only out-of-stock supplier games.', routes: ['delegate_to_supplier_agent'], tools: ['list_supplier_inventories'], fragments: ['Showing Out of Stock: 1', 'Hogwarts Legacy', 'Call of Duty'], exclude: ['Elden Ring'] },
@@ -51,7 +55,7 @@ const cases = process.argv.includes('--updated') ? [
   { query: 'Which supplier has more total stock? Compare supplier inventories and list their out-of-stock games.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['140 total units', '175 total units', 'Hogwarts Legacy', 'Call of Duty'] },
   { query: 'We are low on GTA 6—check our stock and which supplier can restock it fastest.', routes: ['delegate_to_inventory_agent', 'delegate_to_supplier_agent'], fragments: ['GTA 6', '3 units', suppliers[1].name], hybrid: true }
 ];
-for (const test of cases) {
+for (const test of cases.filter((item) => !process.argv.includes('--only-natural') || item.natural || item.hybrid)) {
   const start = Date.now();
   const response = await fetch(`${manager}/api/chat`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: test.query }), signal: AbortSignal.timeout(300000)
@@ -68,6 +72,8 @@ for (const test of cases) {
   for (const tool of test.tools || []) assert(done.data.toolsUsed.includes(tool), raw);
   for (const fragment of test.fragments) assert(done.data.reply.includes(fragment), raw);
   for (const fragment of test.exclude || []) assert(!done.data.reply.includes(fragment), raw);
+  if (test.missing) { assert(done.data.reply.toLowerCase().includes(test.missing), raw); assert(/not in|not found|no .*match/i.test(done.data.reply), raw); }
+  if (test.natural) assert(!done.data.reply.startsWith('GTA 6:'), raw);
   const statuses = events.filter((event) => event.type === 'status').map((event) => event.data);
   assert.equal(statuses[0].agent, 'Router Agent'); assert.equal(statuses.at(-1).state, 'ready');
   if (test.hybrid) {

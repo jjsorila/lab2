@@ -1,6 +1,6 @@
 # Inventory & Supplier Portal (Multi-Agent Router Pattern) — Lab 2 Implementation Plan
 
-> **Governance:** Strictly adheres to `CONSTITUTION.md` (Single root `.env`, Git portability across machines, Sequelize ORM, fast indexed DB lookups, `json-server` mock suppliers, Registry/Strategy patterns, deterministic supplier comparisons, and backend-only Vitest coverage).
+> **Governance:** Strictly adheres to `CONSTITUTION.md` (Single root `.env`, Git portability across machines, Sequelize ORM, fast indexed DB lookups, `json-server` mock suppliers, Registry/Strategy patterns, deterministic supplier data/comparisons with natural phrasing, strict supplier routing & no unrequested catalog dumps, and backend-only Vitest coverage).
 
 ## 1. Architecture Overview (Extending Lab 1 -> Lab 2)
 
@@ -134,7 +134,7 @@ Both mock suppliers are tracked as static JSON catalog files inside `suppliers/`
 * **Catalog JSON Shape (`products` array):** Each entry in `apex-supply.json` and `vanguard-wholesale.json` exposes `{ id, sku, name, stock, wholesalePrice, leadTimeDays }` (e.g., `GET http://localhost:4003/products` and `GET http://localhost:4004/products`), covering the same core catalog titles (such as *GTA 6*, *Elden Ring*, *Hogwarts Legacy*, *Rainbow Six*, and *Call of Duty*) so product lookups and comparisons work consistently across titles.
 
 ### Deterministic Supplier Tools (`src/tools/supplierTools.js`)
-Small local models ($3\text{B}$) frequently miscalculate sums or mix up stock leaders when comparing two raw JSON arrays, and an agent can only report what its tools expose from `json-server`. **All numeric comparisons, filters, and aggregations are computed deterministically in `supplierClientService.js`** before returning JSON to the LLM:
+Small local models ($3\text{B}$) frequently miscalculate sums or mix up stock leaders when comparing two raw JSON arrays, and an agent can only report what its tools expose from `json-server`. To balance **deterministic facts/comparisons** with **natural, creative phrasing and trade-off commentary**, **all numeric comparisons, filters, and aggregations are computed deterministically in `supplierClientService.js`** before returning JSON to the LLM, while the LLM has freedom in structure, tone, and trade-off framing within those facts:
 1. **`get_supplier_product_stock(productName)`** — Looks up a single product across **Apex Supply** and **Vanguard Wholesale**, returning per-supplier availability (`available: stock > 0`), stock count, wholesale price, lead time, plus pre-computed `highestStockSupplier`, `lowestPriceSupplier`, and `fastestSupplier` (or `{ found: false }` when a product is not in supplier catalogs).
 2. **`compare_supplier_stocks(productName?, metric?)`** — Supports both single-product and catalog-wide comparisons/rankings across stock, wholesale price, and lead time/delivery:
    * **When `productName` is provided** (e.g., *"Which supplier has more Elden Ring stock?"* or *"Which supplier is cheaper/faster for GTA 6?"*): Returns side-by-side stock, wholesale price, lead time, `stockGap`, `stockLeader` (or `"Tie"`), `priceLeader`, and `fastestDelivery`.
@@ -148,20 +148,23 @@ Small local models ($3\text{B}$) frequently miscalculate sums or mix up stock le
 ### Prompt Rules
 * **Router Agent (`routerAgent/prompt.js`):**
   * Handle greetings directly (`routesUsed: []`) and politely decline genuinely off-topic questions (outside store inventory, wholesale suppliers, pricing, delivery/lead times, and store policies) without calling worker agents.
+  * **Strict Supplier-Intent Priority:** Any query containing words like `supplier`, `suppliers`, `wholesale`, `vendor`, `lead time`, or `restock` must route to `delegate_to_supplier_agent` (or both `delegate_to_supplier_agent` and `delegate_to_inventory_agent` when internal store stock is also asked)—**never** `delegate_to_inventory_agent` alone.
   * Clearly distinguish internal store stock (`delegate_to_inventory_agent`), external wholesale/supplier stock, wholesale pricing, or supplier lead times (`delegate_to_supplier_agent`), and side-by-side store vs. supplier checks (`both`).
-  * During hybrid synthesis, merge only facts returned by worker agents—never extrapolate prices or stock.
-* **Supplier Agent (`supplierAgent/prompt.js`):**
+  * During hybrid synthesis, merge only facts returned by worker agents—never extrapolate prices or stock, and explicitly state when a requested title is not found.
+* **Supplier Agent (`supplierAgent/prompt.js` — Balanced Deterministic Data + Creative Phrasing):**
   * **Tool Selection Mapping:**
     * Single-product stock, price, or lead-time lookup -> `get_supplier_product_stock`
     * Comparing suppliers, ranking who has more stock / lower wholesale price / faster delivery, or checking supplier out-of-stock items -> `compare_supplier_stocks`
     * Listing or filtering available/out-of-stock supplier items -> `list_supplier_inventories`
-  * **Zero Mental Math & Honest Data Boundaries:** Always report the pre-computed `stockLeader`, `overallStockLeader`, `totalUnits`, `wholesalePrice`, `leadTimeDays`, and exact per-supplier numbers returned by tools. If a question asks for data not present in supplier responses (such as warehouse bin locations or live tracking numbers), state clearly that only supplier stock, wholesale pricing, and lead-time data are available.
+  * **No Unrequested Catalog Dump:** When a user asks about a specific title (e.g., *Minecraft*), explicitly state whether that exact title was found or not found across suppliers—never silently dump a list of other games as a substitute answer.
+  * **Creative Phrasing Within Hard Fact Boundaries:** Use a warm, clear, natural tone and adapt formatting (e.g., concise bullets, short summaries, or practical trade-offs comparing cost vs. speed vs. stock depth) to fit the user's question, and offer helpful follow-ups without promising actions or guessing. Every stock count, price, lead time, leader label, and availability status must match tool results verbatim—never invent numbers or claim fields not returned by the tools (such as warehouse bin locations or live tracking numbers).
 
 ### Code-Level Guardrails (`guardrails.js` + `routerAgentService.js` + `supplierClientService.js`)
 * **History Cap Inherited:** `guardrails.js` continues capping conversation `history` to `MAX_HISTORY_MESSAGES = 8` before routing.
+* **Supplier Sampling Balance (`supplierAgentService.js`):** Run `Supplier Agent` with a light temperature (e.g., `0.25`–`0.35`) so wording stays natural and varied while remaining grounded in tool outputs.
 * **Tolerant Router JSON Extraction & Deterministic Fallback (`routerAgentService.js`):**
   * Strip markdown code fences (```` ```json ... ``` ````) and extract the first valid JSON object before validating route keys (`inventory`, `supplier`, `both`, `none`).
-  * If JSON parsing fails, the model emits free text instead of JSON, or a route is missing on a clear stock/supplier/pricing/delivery/catalog query, apply a deterministic keyword/intent fallback (`supplier` for supplier/wholesale/vendor/lead-time/delivery queries; `both` when both internal/store stock and supplier/restock are requested; `inventory` for store stock/price/comparison/summary/catalog queries) so valid domain queries are not falsely rejected by `"I could not safely route that request..."`.
+  * **Deterministic Supplier Priority in Fallback:** If JSON parsing fails, the model emits free text instead of JSON, or a route is missing on a clear domain query, apply deterministic fallback routing that **always** prioritizes `supplier` for supplier/wholesale/vendor/lead-time/restock terms (or `both` if internal/store stock is also requested) before falling back to `inventory` for store stock/price/comparison/summary/catalog queries—preventing false refusals and preventing supplier queries from hitting `Inventory Agent` alone.
 * **Graceful Supplier Degradation:** `supplierClientService.js` uses `Promise.allSettled` across `:4003` and `:4004`. If one `json-server` instance is stopped or unreachable, it returns `{ supplier, reachable: false, error }` alongside the healthy supplier's data rather than failing the request.
 * **Normalized Product Matching:** Strips spaces, punctuation, and casing (`"gta6"` / `"elden ring"` -> canonical match) so minor spacing or capitalization differences never cause false negative lookups.
 * **Unknown Route Guardrail:** If the Router model hallucinates an unregistered delegation tool name, `routerAgentService.js` safely returns a controlled fallback message instead of throwing an unhandled error.
@@ -202,8 +205,8 @@ inventory-tool-use/
 │   │   │   │   └── prompt.js             # [NEW] Router & hybrid synthesis prompt builders
 │   │   │   ├── inventoryAgent/           # [REUSED]
 │   │   │   └── supplierAgent/            # [NEW]
-│   │   │       ├── supplierAgentService.js # [NEW] Supplier tool strategy using agentRunner
-│   │   │       └── prompt.js             # [NEW] Dynamic Supplier prompt builder with comparison & grounding rules
+│   │   │       ├── supplierAgentService.js # [NEW] Supplier tool strategy using agentRunner + balanced phrasing temperature
+│   │   │       └── prompt.js             # [NEW] Balanced Supplier prompt (deterministic facts + natural phrasing/trade-offs)
 │   │   ├── controllers/
 │   │   │   └── managerController.js      # [UPDATED] Delegates to routerAgentService with SSE status stream
 │   │   ├── routes/
@@ -232,7 +235,7 @@ inventory-tool-use/
 
 ### Phase 2: `supplierAgent/`, `routerAgent/` & Dynamic Status Wiring
 1. Create `supplierClientService.js` with parallel fetching, normalized product matching, status filtering, and deterministic `compareSupplierStocks(productName?)`.
-2. Create `supplierTools.js`, `supplierAgent/prompt.js`, and `supplierAgentService.js` exposing `{ id, name, model, handleQuery }`.
+2. Create `supplierTools.js`, `supplierAgent/prompt.js`, and `supplierAgentService.js` exposing `{ id, name, model, handleQuery }` with deterministic data and natural, varied phrasing.
 3. Create `routerTools.js`, `routerAgent/prompt.js`, and `routerAgentService.js` using `agentRegistry`, tolerant JSON parsing + deterministic domain fallback, and combined parallel hybrid SSE status labels.
 4. Update `managerController.js` and `app.js` (`GET /api/health` dynamically mapping over `agentRegistry`).
 
@@ -241,6 +244,7 @@ inventory-tool-use/
 2. **Git Transfer Check:** Push Lab 2 from personal laptop to GitHub; on work laptop, pull latest changes, sync `.env` from `.env.example`, and run `npm start` to verify `json-server` instances (`:4003`, `:4004`), `inventory-be` (`:4001`, idempotent seed), `inventory-manager` (`:4002`), and `inventory-fe` (`:5173`) come up cleanly.
 3. **Manual UI Verification (`http://localhost:5173`):**
    * *"which supplier has elden ring stock?"* and *"do you have elden ring stock?"* -> route cleanly (no false router fallback), use normalized matching, and report grounded results.
-   * *"Which supplier has more GTA 6 stock?"* -> badge transitions `Ready` -> `Router Agent - {ROUTER_MODEL}` -> `Supplier Agent - {SUPPLIER_MODEL}` -> `Ready`; reports exact `stockLeader` and unit counts.
+   * *"which supplier has minecraft stock?"* -> routes to `Supplier Agent` (never `Inventory Agent` alone with an unrequested in-stock dump) and explicitly states whether Minecraft was found or not found in supplier stock.
+   * *"Which supplier has more GTA 6 stock?"* -> badge transitions `Ready` -> `Router Agent - {ROUTER_MODEL}` -> `Supplier Agent - {SUPPLIER_MODEL}` -> `Ready`; reports exact `stockLeader`, unit counts, and natural trade-off/comparison commentary.
    * *"We are low on GTA 6—check our stock and which supplier can restock it fastest."* -> badge shows combined parallel label (`Inventory Agent + Supplier Agent - llama3.2:3b`) -> `Router Agent - {ROUTER_MODEL}` -> `Ready`.
    * Change `SUPPLIER_MODEL` in root `./.env` and save -> verify `--watch-path=../.env` restarts `inventory-manager` and updates `/api/health` + the `inventory-fe` badge immediately.

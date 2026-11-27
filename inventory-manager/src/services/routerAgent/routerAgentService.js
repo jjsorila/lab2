@@ -28,7 +28,7 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       let calls = message.tool_calls;
       if (!Array.isArray(calls) || !calls.length) {
         const decision = extractRouteDecision(message.content, Object.values(agentRegistry).map(registryRole));
-        const route = inferredRoute === 'both' ? 'both' : decision?.route && decision.route !== 'none' ? decision.route : inferredRoute;
+        const route = ['supplier', 'both'].includes(inferredRoute) ? inferredRoute : decision?.route && decision.route !== 'none' ? decision.route : inferredRoute;
         calls = createRouteCalls(route, agentRegistry, input);
         if (!calls.length) return resultFor(inferredRoute ? fallback : 'I can help with game inventory and suppliers. Please ask about stock, prices, comparisons, or delivery times.');
       }
@@ -49,9 +49,16 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
         // Repeated delegation to the same specialist becomes one complete request.
         routes.set(name, { name, worker: agentRegistry[name], query: routes.has(name) ? input : workerQuery });
       }
+      // Supplier intent outranks even a syntactically valid but incorrect model delegation.
+      // Preserve the user's title instead of trusting a rewritten catalog/list subquery.
+      if (inferredRoute === 'supplier') {
+        routes.clear();
+        for (const call of createRouteCalls('supplier', agentRegistry, input)) routes.set(call.function.name, { name: call.function.name, worker: agentRegistry[call.function.name], query: input });
+        if (!routes.size) return resultFor(fallback);
+      }
       if (inferredRoute === 'both') for (const call of createRouteCalls('both', agentRegistry, input)) {
         const name = call.function.name;
-        if (!routes.has(name)) routes.set(name, { name, worker: agentRegistry[name], query: input });
+        if (!routes.has(name) || registryRole(agentRegistry[name]) === 'supplier') routes.set(name, { name, worker: agentRegistry[name], query: input });
       }
       const selected = [...routes.values()];
       const workers = selected.map(({ worker }) => worker);

@@ -14,7 +14,7 @@ const agentRunner = createAgentRunnerService({ ollamaService });
 const suppliers = createSupplierConfig();
 const supplierNames = suppliers.map((supplier) => supplier.name);
 const inventoryAgent = createInventoryAgentService({ agentRunner, tools: createInventoryTools({ inventoryClient: createInventoryClientService() }) });
-const supplierAgent = createSupplierAgentService({ agentRunner, supplierNames, tools: createSupplierTools({ supplierClient: createSupplierClientService({ suppliers }) }) });
+const supplierAgent = createSupplierAgentService({ ollamaService, supplierNames, tools: createSupplierTools({ supplierClient: createSupplierClientService({ suppliers }) }) });
 const agentRegistry = { delegate_to_inventory_agent: inventoryAgent, delegate_to_supplier_agent: supplierAgent };
 const routerAgent = createRouterAgentService({ ollamaService, agentRegistry, supplierNames,
   onWorkerError: (worker, error) => console.error(`${worker.name} request failed: ${error.message}`)

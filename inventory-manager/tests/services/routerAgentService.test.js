@@ -131,4 +131,17 @@ describe('router', () => {
     ollamaService.chat.mockResolvedValue({ tool_calls: [call('delegate_to_faq_agent')] }); expect((await router.handleQuery('policy')).reply).toBe('policy');
     await expect(createRouterAgentService({ ollamaService, agentRegistry, env: {} }).handleQuery('stock')).rejects.toThrow('ROUTER_MODEL');
   });
+  it('overrides incorrect valid routes for strict supplier intent and keeps the original title', async () => {
+    for (const message of [{ tool_calls: [call(inv)] }, { content: '{"route":"inventory"}' }, { tool_calls: [call(sup, { query: 'list all stock' }), call(inv)] }]) {
+      const { router, inventory, supplier, ollamaService } = setup();
+      ollamaService.chat.mockResolvedValue(message);
+      expect((await router.handleQuery('which supplier has minecraft stock?')).routesUsed).toEqual([sup]);
+      expect(inventory.handleQuery).not.toHaveBeenCalled(); expect(supplier.handleQuery.mock.lastCall[0]).toBe('which supplier has minecraft stock?');
+    }
+  });
+  it('never falls back to inventory when a supplier role is not registered', async () => {
+    const { inventory, ollamaService } = setup(); ollamaService.chat.mockResolvedValue({ tool_calls: [call(inv)] });
+    const router = createRouterAgentService({ model: 'router', ollamaService, agentRegistry: { [inv]: inventory } });
+    expect((await router.handleQuery('supplier stock')).routesUsed).toEqual([]); expect(inventory.handleQuery).not.toHaveBeenCalled();
+  });
 });

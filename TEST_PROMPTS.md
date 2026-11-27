@@ -16,6 +16,7 @@ Start the five services with `npm start`. Supplier values below refer to the tra
 | Compare suppliers for Rainbow Six | Stock 25, quote $18.00, lead time 2 days at both; all rankings Tie |
 | List supplier inventories | Both complete catalogs, exact wholesale prices, lead times, and totals |
 | Do suppliers have Minecraft? | Explicitly missing from reachable catalogs; no invented quotes or stock |
+| which supplier has minecraft stock? | Supplier worker only, even if the router suggests inventory; explicitly missing across suppliers; no unrelated game catalog |
 | which supplier has elden ring stock? | Supplier route; Apex 60 units and Vanguard 45, with normalized title matching |
 | do you have elden ring stock? | Inventory route; exact current database count, no false router fallback |
 | List only out-of-stock supplier games. | Filtered supplier list; Hogwarts Legacy at Apex and Call of Duty at Vanguard; full-catalog summary counts remain labeled |
@@ -34,6 +35,8 @@ For outage behavior, stop one supplier process while leaving the others running.
 Run `node --env-file=.env scripts/verify-lab2.js --chat` for the opt-in live API/SSE checks. Automated frontend tests are excluded; deep frontend testing is not required for this lab's backend changes.
 
 Run `node --env-file=.env scripts/verify-lab2.js --updated` for the targeted checks added by the revised plan. Backend unit tests separately force fenced JSON, commentary, malformed JSON, free-text output, missing hybrid routes, unknown tools, and malformed known-route arguments so recovery is verified independently of a particular model's output style.
+
+For the strict supplier-priority and natural-phrasing revision, use `node --env-file=.env scripts/verify-lab2.js --priority`. Supplier comparisons should have natural framing around the verified facts, with no invented values, renamed leaders, or order promises. Missing-title replies must explicitly identify the missing game instead of substituting other games. Tests also force a wrong inventory-only router choice and an incorrect full-catalog tool choice to verify those guards without depending on the live model making a mistake.
 
 ## Lab 1 inventory regression prompts
 

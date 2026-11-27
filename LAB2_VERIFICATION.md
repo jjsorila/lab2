@@ -1,5 +1,28 @@
 # Lab 2 implementation and verification
 
+## Strict supplier priority and natural phrasing — 2026-11-27
+
+Applied the latest plan revision while preserving the supplied plan text and local-only scope.
+
+- **78 backend tests passed across 15 files.** Coverage: statements 99.67%, branches 99.04%, functions 100%, lines 100%.
+- Supplier/vendor/wholesale/lead-time/restock intent now overrides a valid but incorrect inventory-only model route. Pure supplier requests select only that worker and retain the original question/title; explicit internal-and-supplier requests retain both specialists and their combined status. Unknown tools are still rejected before dispatch.
+- Clear named-title questions require a lookup through the unchanged shared runner. Results are scoped to the requested title; model-selected unrelated catalogs do not enter the answer. A missing title is stated explicitly for each reachable supplier, and outages remain distinct from missing products.
+- Supplier calls use temperature 0.3 by default, configurable through root `SUPPLIER_TEMPERATURE` within 0.25–0.35. An additive per-call temperature option in the existing Ollama client preserves the 0.1 default for routing and inventory. The production supplier factory sets its own sampling without modifying `agentRunner.js` or `inventoryAgent/`.
+- The supplier's second pass generates natural framing only: introduction, heading, and an optional priority/follow-up question. Verified facts are inserted unchanged. Known game-title references are allowed; unsupported numeric claims, supplier attribution, availability assertions, and action promises are rejected. Unsafe or malformed framing falls back to verified facts. Missing/outage cases still short-circuit without another model call.
+- Added tests that force a wrong inventory route, a rewritten catalog subquery, an incorrect full-catalog supplier tool call, missing Minecraft, unsafe wording, changed counts, and supplier-only sampling. The shared runner, guardrails, inventory agent, database backend, frontend, and local credential file remain unchanged.
+
+Live verification passed:
+
+| Case | Result |
+| --- | --- |
+| `which supplier has minecraft stock?` | Supplier worker only; Minecraft explicitly absent at Apex and Vanguard; none of the five unrelated catalog titles appeared |
+| `Which supplier has more GTA 6 stock?` | Natural introduction, topic heading, and follow-up question; exact 40/75 units, $52.50/$50.00 quotes, 3/1-day lead times, and Vanguard leadership retained |
+| Hybrid GTA 6 restock query | Both workers, combined SSE status followed by router synthesis and Ready; internal 3 units at $69.99 plus verified supplier findings preserved |
+
+The first live framing attempt correctly fell back when generated wording violated the framing rules. The validator and prompt were refined to allow a verified title such as GTA 6 in introductions/headings and generic priority questions, while still rejecting additional quantities or unsupported supplier claims. Unit tests passed afterward; the repeated natural comparison and hybrid checks passed. Observed local CPU times were approximately 63 seconds for the missing-title check, 26 seconds for the final natural comparison, and 66 seconds for the hybrid check.
+
+The existing five-service smoke checks and supplier totals/filter/average/outage checks also passed. No deep frontend testing, commits, pushes, or remote changes were performed. All task-owned app servers were closed after verification; PostgreSQL and Ollama were left running as before.
+
 ## Revised-plan verification — 2026-11-27
 
 Applied the revised routing, supplier filtering, availability, average, metric, and data-boundary requirements. The supplied plan text was preserved.

@@ -40,6 +40,8 @@ The root `.env.example` documents ports, connection pooling, model names, suppli
 
 `SUPPLIER_APEX_NAME` and `SUPPLIER_VANGUARD_NAME` control supplier display names in both router and supplier prompts and tool results. Supplier API URLs and ports are also configured in the same root file. `SUPPLIER_TIMEOUT_MS` defaults to 10000. Keep each supplier URL consistent with its port. Existing local database credentials are preserved.
 
+`SUPPLIER_TEMPERATURE` defaults to **0.3** and accepts 0.25–0.35 for light variation in supplier wording. It applies to supplier calls only; routing and the reused inventory agent keep their 0.1 default. Set it in root `.env` to override the default.
+
 `OLLAMA_DISABLE_THINKING=true` sends `think:false`; set it to false to omit that flag for a model that does not support it. Requests default to a 120-second Ollama timeout and 10-second inventory HTTP timeout. Cancel a pending chat with Stop. Tools are read-only, allow-listed, and limited to two rounds, with a maximum of ten calls per round. Replies without any verified tool execution are replaced with a safe fallback.
 
 ## APIs
@@ -70,6 +72,8 @@ Lab 2's `done` event additionally contains `routesUsed`, listing the delegation 
 
 The router accepts delegation tool calls or a JSON `{ "route": "inventory|supplier|both|none" }` decision. Fences and surrounding commentary are tolerated. If a model supplies malformed JSON, free text, or no useful domain route, deterministic intent rules recover clear stock, supplier, wholesale-price, delivery, and catalog requests. A missing half of a clear store-versus-supplier request is restored. Unknown delegation tool names still fail closed; malformed arguments for a known tool use the validated original query. Store policy questions receive an explicit explanation when no policy source is registered, rather than being labeled off-topic or answered from invented policies.
 
+Supplier intent also overrides a valid but incorrect model route: supplier/vendor/wholesale/lead-time/restock requests cannot run the inventory worker alone. Pure supplier requests select only that worker; explicit internal-and-supplier requests include both. The original supplier question is preserved so a named-title request cannot become a generic catalog-list subquery. Supplier policy requests go through that specialist and receive its data-limit response.
+
 ## Supplier catalogs and tools
 
 The tracked JSON files in `suppliers/` provide fictional lab data. Each API exposes `GET /products` with `{ id, sku, name, stock, wholesalePrice, leadTimeDays }`. Both servers bind to loopback and reject writes with HTTP 405. Catalog paths resolve relative to the launcher file, independent of its working directory. To change fixture data, edit the JSON and restart the corresponding supplier process.
@@ -86,6 +90,10 @@ Matching normalizes Unicode, spaces, punctuation, and case; `gta6` matches `GTA 
 
 Supplier sources do not provide warehouse bins or live tracking numbers. Requests for those fields receive an explicit data-limit response; mixed requests retain their verified stock findings and include the limitation.
 
+For clear named-title questions (including absent titles such as Minecraft), the supplier strategy requires a product lookup through the unchanged shared runner. Only results for that title enter the answer; unrelated model-selected catalog results are not shown. Missing titles and outages retain the deterministic short-circuit response.
+
+Successful supplier replies use a language-only second pass to produce a warm introduction, topic heading, and optional follow-up about priorities such as cost, timing, and stock depth. The application inserts verified facts unchanged between those framing elements. Known product titles may be mentioned for context, including numbers within a title such as GTA 6. Counts, prices, lead times, supplier attribution, availability, and rankings remain in the verified fact block. Framing that adds unsupported details or action promises is rejected; invalid or non-JSON framing falls back to the verified facts. This gives the model room to vary tone and structure without allowing it to swap supplier values or invent trade-offs. No additional model pass is added to the shared runner.
+
 Supplier requests run through `Promise.allSettled`. An offline, malformed, or oversized catalog is returned as `{ supplier, reachable: false, error }` alongside healthy data. A missing SKU is distinct from zero stock. Incomplete product comparisons suppress leader fields; an unavailable catalog suppresses the overall stock leader rather than being counted as zero. The supplier agent uses the existing runner's short-circuit hook for outages or missing matches, so it returns verified findings before another model pass. Repeated identical tool findings are rendered once. The launcher keeps the app running when a supplier exits. Restart that supplier using its standalone start command. User cancellation aborts the request rather than reporting an outage.
 
 ## Extending the foundation
@@ -101,3 +109,5 @@ Lab 2 adds `createSupplierClientService`, `createSupplierTools`, and `createSupp
 See [Lab 2 PLAN.md](<Lab 2 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB2_VERIFICATION.md](LAB2_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.
 
 After the plan update, `node --env-file=.env scripts/verify-lab2.js --updated` runs the targeted Elden Ring routing, supplier filter, and price-metric live checks. The script's non-chat checks also validate availability, averages, and price/delivery leaders against the local supplier APIs.
+
+`node --env-file=.env scripts/verify-lab2.js --priority` checks the latest strict-routing/no-catalog regression for Minecraft, natural supplier framing for GTA 6, and the parallel hybrid status sequence.

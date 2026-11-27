@@ -32,7 +32,7 @@ export function inferDomainRoute(query, supplierNames = []) {
     || /\b(?:do we have|do you have|we have|check our|in[ -]house|store\s+(?:vs\.?|versus))\b/i.test(query)
     || /\bstock\s+(?:at|in)\s+(?:our\s+)?(?:store|warehouse)\b/i.test(query);
   const policy = /\b(polic\w*|refund\w*|returns?|exchanges?|warrant\w*)\b/i.test(query);
-  if (policy && !inventory && !/\b(?:wholesale|lead[\s-]*time|delivery\s+time)\b/i.test(query)) return 'policy';
+  if (policy && !supplier && !inventory) return 'policy';
   if (supplier) return internal && inventory ? 'both' : 'supplier';
   return inventory ? 'inventory' : null;
 }
