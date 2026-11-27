@@ -68,6 +68,8 @@ SSE events: `status` (backend-provided label), `tool` (executed tool name), `tok
 
 Lab 2's `done` event additionally contains `routesUsed`, listing the delegation tool names. Greetings and declined off-topic requests have no routes. Hybrid requests emit one combined worker status; workers receive no individual status callback, so they cannot overwrite the combined badge. The router emits its status again for synthesis. Its displayed answer preserves verified worker replies rather than allowing generated synthesis to invent numbers or omit outage warnings. If synthesis fails, verified worker results are still returned with `synthesisUnavailable: true`.
 
+The router accepts delegation tool calls or a JSON `{ "route": "inventory|supplier|both|none" }` decision. Fences and surrounding commentary are tolerated. If a model supplies malformed JSON, free text, or no useful domain route, deterministic intent rules recover clear stock, supplier, wholesale-price, delivery, and catalog requests. A missing half of a clear store-versus-supplier request is restored. Unknown delegation tool names still fail closed; malformed arguments for a known tool use the validated original query. Store policy questions receive an explicit explanation when no policy source is registered, rather than being labeled off-topic or answered from invented policies.
+
 ## Supplier catalogs and tools
 
 The tracked JSON files in `suppliers/` provide fictional lab data. Each API exposes `GET /products` with `{ id, sku, name, stock, wholesalePrice, leadTimeDays }`. Both servers bind to loopback and reject writes with HTTP 405. Catalog paths resolve relative to the launcher file, independent of its working directory. To change fixture data, edit the JSON and restart the corresponding supplier process.
@@ -76,11 +78,13 @@ The default fixtures include 140 total units at Apex Supply and 175 at Vanguard 
 
 The supplier agent exposes:
 
-- `get_supplier_product_stock(productName)`: both suppliers' product records and precomputed stock, price, and delivery leaders.
-- `compare_supplier_stocks(productName?)`: one-game comparison when named; otherwise full supplier totals, zero-stock lists, overall stock leader, and comparisons by SKU.
-- `list_supplier_inventories()`: complete catalogs and per-supplier totals.
+- `get_supplier_product_stock(productName)`: both suppliers' product records, an explicit `available` flag for found products, and precomputed stock, price, and delivery leaders.
+- `compare_supplier_stocks(productName?, metric?)`: one-game comparison when named; otherwise full supplier totals, zero-stock lists, average wholesale quotes, average lead times, overall leaders, and comparisons by SKU. `metric` is `stock` (default), `price`, or `lead_time`; the tool returns the selected metric's leader directly.
+- `list_supplier_inventories(filterStatus?)`: complete catalogs or only `in_stock` / `out_of_stock` rows. Per-supplier `totalUnits`, `inStockCount`, `outOfStockCount`, and averages always describe the full catalog; filtered results also expose `matchedProductCount` and `summaryScope: "full_catalog"`.
 
-Matching normalizes Unicode, spaces, case, hyphens, and underscores; `gta6` matches `GTA 6`. Exact names/SKUs take precedence over partial names. Ambiguous names require clarification. All numbers, totals, rankings, and gaps are computed in the supplier client before the model receives results. Fastest delivery ranks only suppliers with positive stock; wholesale-price leaders can include an out-of-stock quote, and exact availability is shown alongside each quote. Ties are reported explicitly.
+Matching normalizes Unicode, spaces, punctuation, and case; `gta6` matches `GTA 6`, and `elden, ring!` matches `Elden Ring`. Exact names/SKUs take precedence over partial names. Ambiguous names require clarification. All numbers, filters, averages, totals, rankings, and gaps are computed in the supplier client before the model receives results. Averages use all catalog quotes, including out-of-stock quotes, and are rounded to two decimal places; empty catalogs have null averages. Default average quotes are $38.60 (Apex) and $36.90 (Vanguard), with average quoted lead times of 3.2 and 2.4 days. Per-product fastest delivery ranks only suppliers with positive stock; wholesale-price leaders can include an out-of-stock quote, and exact availability is shown alongside each quote. Ties are reported explicitly.
+
+Supplier sources do not provide warehouse bins or live tracking numbers. Requests for those fields receive an explicit data-limit response; mixed requests retain their verified stock findings and include the limitation.
 
 Supplier requests run through `Promise.allSettled`. An offline, malformed, or oversized catalog is returned as `{ supplier, reachable: false, error }` alongside healthy data. A missing SKU is distinct from zero stock. Incomplete product comparisons suppress leader fields; an unavailable catalog suppresses the overall stock leader rather than being counted as zero. The supplier agent uses the existing runner's short-circuit hook for outages or missing matches, so it returns verified findings before another model pass. Repeated identical tool findings are rendered once. The launcher keeps the app running when a supplier exits. Restart that supplier using its standalone start command. User cancellation aborts the request rather than reporting an outage.
 
@@ -95,3 +99,5 @@ Supplier requests run through `Promise.allSettled`. An offline, malformed, or ov
 Lab 2 adds `createSupplierClientService`, `createSupplierTools`, and `createSupplierAgentService`. `createRouterAgentService` maps delegation tool names to worker strategies in `agentRegistry`; routing tool schemas and health metadata come from the same registry. Registering a future worker and its delegation name extends the loop without editing it. The database backend, shared runner, guardrails, inventory agent, and frontend remain unchanged from the imported Lab 1 foundation.
 
 See [Lab 2 PLAN.md](<Lab 2 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB2_VERIFICATION.md](LAB2_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.
+
+After the plan update, `node --env-file=.env scripts/verify-lab2.js --updated` runs the targeted Elden Ring routing, supplier filter, and price-metric live checks. The script's non-chat checks also validate availability, averages, and price/delivery leaders against the local supplier APIs.

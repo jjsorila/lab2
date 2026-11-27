@@ -1,5 +1,10 @@
 import { createSupplierConfig } from '../config/suppliers.js';
-export const normalizeProductName = (value) => value.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
+export const normalizeProductName = (value) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const comparisonMetrics = { stock: 'stock', price: 'price', wholesale_price: 'price', lead_time: 'lead_time', delivery: 'lead_time' };
+function normalizeMetric(value = 'stock') {
+  if (typeof value !== 'string' || !Object.hasOwn(comparisonMetrics, value)) throw new Error('metric must be stock, price, or lead_time.');
+  return comparisonMetrics[value];
+}
 const requestName = (value) => {
   if (typeof value !== 'string' || !value.trim() || value.length > 200 || !normalizeProductName(value)) throw new Error('productName must contain 1–200 characters.');
   return value.trim();
@@ -15,7 +20,7 @@ function normalizeCatalog(rows) {
     const sku = row.sku.trim();
     if (skus.has(sku.toLowerCase())) throw new Error('Supplier returned duplicate SKUs.');
     skus.add(sku.toLowerCase());
-    return { id: row.id, sku, name: row.name.trim(), stock: row.stock, wholesalePrice: Math.round(Number(row.wholesalePrice) * 100) / 100, leadTimeDays: row.leadTimeDays };
+    return { id: row.id, sku, name: row.name.trim(), stock: row.stock, available: row.stock > 0, wholesalePrice: Math.round(Number(row.wholesalePrice) * 100) / 100, leadTimeDays: row.leadTimeDays };
   });
 }
 function matchProduct(products, name) {
@@ -65,12 +70,17 @@ export function createSupplierClientService({ fetchImpl = fetch, suppliers = cre
       if (!response.ok) throw new Error(`Supplier request failed (${response.status}).`);
       const products = normalizeCatalog(await response.json());
       const totalUnits = products.reduce((sum, item) => sum + item.stock, 0);
-      if (!Number.isSafeInteger(totalUnits)) throw new Error('Supplier total stock exceeds the safe numeric range.');
+      const priceCents = products.reduce((sum, item) => sum + Math.round(item.wholesalePrice * 100), 0);
+      const leadDays = products.reduce((sum, item) => sum + item.leadTimeDays, 0);
+      if (![totalUnits, priceCents, leadDays].every(Number.isSafeInteger)) throw new Error('Supplier totals exceed the safe numeric range.');
       return {
         id: config.id, supplier: config.name, reachable: true, products,
         totalUnits,
         inStockCount: products.filter((item) => item.stock > 0).length,
-        outOfStockItems: products.filter((item) => item.stock === 0)
+        outOfStockCount: products.filter((item) => item.stock === 0).length,
+        outOfStockItems: products.filter((item) => item.stock === 0),
+        averageWholesalePrice: products.length ? Math.round(priceCents / products.length) / 100 : null,
+        averageLeadTimeDays: products.length ? Math.round(leadDays / products.length * 100) / 100 : null
       };
     }));
     signal?.throwIfAborted();
@@ -79,24 +89,42 @@ export function createSupplierClientService({ fetchImpl = fetch, suppliers = cre
     return { complete: results.every((item) => item.reachable), suppliers: results };
   }
   return {
-    listSupplierInventories: (signal) => snapshot(signal),
+    async listSupplierInventories(filterStatus, signal) {
+      if (filterStatus instanceof AbortSignal) { signal = filterStatus; filterStatus = undefined; }
+      if (filterStatus !== undefined && !['in_stock', 'out_of_stock'].includes(filterStatus)) throw new Error('filterStatus must be in_stock or out_of_stock.');
+      const result = await snapshot(signal);
+      if (filterStatus === undefined) return result;
+      return { ...result, filterStatus, summaryScope: 'full_catalog', suppliers: result.suppliers.map((supplier) => {
+        if (!supplier.reachable) return supplier;
+        const products = supplier.products.filter((item) => filterStatus === 'in_stock' ? item.available : !item.available);
+        return { ...supplier, products, matchedProductCount: products.length };
+      }) };
+    },
     async getSupplierProductStock(productName, signal) {
       productName = requestName(productName);
       return compareProduct(await snapshot(signal), productName);
     },
-    async compareSupplierStocks(productName, signal) {
+    async compareSupplierStocks(productName, metric, signal) {
+      if (metric instanceof AbortSignal) { signal = metric; metric = undefined; }
+      metric = normalizeMetric(metric);
       if (productName !== undefined) {
         productName = requestName(productName);
-        return compareProduct(await snapshot(signal), productName);
+        const result = compareProduct(await snapshot(signal), productName);
+        return { ...result, metric, metricLeader: metric === 'price' ? result.priceLeader : metric === 'lead_time' ? result.fastestDelivery : result.stockLeader };
       }
       const result = await snapshot(signal);
       const products = new Map();
       for (const supplier of result.suppliers) if (supplier.reachable) for (const item of supplier.products) {
         if (!products.has(item.sku.toLowerCase())) products.set(item.sku.toLowerCase(), item);
       }
+      const overallStockLeader = result.complete ? leader(result.suppliers, 'totalUnits') : null;
+      const completeAverages = result.complete && result.suppliers.every((item) => item.averageWholesalePrice !== null && item.averageLeadTimeDays !== null);
+      const overallPriceLeader = completeAverages ? leader(result.suppliers, 'averageWholesalePrice', -1) : null;
+      const overallFastestDelivery = completeAverages ? leader(result.suppliers, 'averageLeadTimeDays', -1) : null;
       return {
         ...result,
-        overallStockLeader: result.complete ? leader(result.suppliers, 'totalUnits') : null,
+        metric, overallStockLeader, overallPriceLeader, overallFastestDelivery,
+        overallLeader: metric === 'price' ? overallPriceLeader : metric === 'lead_time' ? overallFastestDelivery : overallStockLeader,
         comparisons: [...products.values()].map((item) => compareProduct(result, item.name, item.sku)),
         message: result.complete ? 'Totals verified across all suppliers.' : 'Some suppliers are unavailable. Totals are partial; no overall stock leader was computed.'
       };

@@ -22,6 +22,29 @@ describe('supplier client', () => {
     expect(result).toMatchObject({ found: true, complete: true, comparisonComplete: true, highestStockSupplier: 'South', lowestPriceSupplier: 'South', fastestSupplier: 'South', stockLeader: 'South', priceLeader: 'South', fastestDelivery: 'South', stockGap: 4 });
     expect(result.suppliers[0].wholesalePrice).toBe(50.1); expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(['http://north/products', 'http://south/products']);
     expect((await client.getSupplierProductStock('gta')).found).toBe(true);
+    expect((await client.getSupplierProductStock('G.T.A.! 6')).suppliers[0]).toMatchObject({ found: true, available: true });
+  });
+  it('filters available and zero-stock games while retaining explicit full-catalog statistics', async () => {
+    const { client, fetchImpl } = setup([product('A', 'One', 5, 10, 2), product('B', 'Two', 0, 20.01, 3)]);
+    const all = await client.listSupplierInventories();
+    expect(all.suppliers[0]).toMatchObject({ totalUnits: 5, inStockCount: 1, outOfStockCount: 1, averageWholesalePrice: 15.01, averageLeadTimeDays: 2.5 });
+    const inStock = await client.listSupplierInventories('in_stock');
+    expect(inStock).toMatchObject({ filterStatus: 'in_stock', summaryScope: 'full_catalog' });
+    expect(inStock.suppliers[0]).toMatchObject({ totalUnits: 5, outOfStockCount: 1, matchedProductCount: 1, products: [expect.objectContaining({ name: 'One', available: true })] });
+    expect((await client.listSupplierInventories('out_of_stock')).suppliers[0].products).toEqual([expect.objectContaining({ name: 'Two', available: false })]);
+    fetchImpl.mockImplementation(async (url) => { if (url.includes('south')) throw new Error('offline'); return response([]); });
+    expect((await client.listSupplierInventories('in_stock')).suppliers[1]).toMatchObject({ reachable: false });
+    for (const filter of ['invalid', null, 3]) await expect(client.listSupplierInventories(filter)).rejects.toThrow('filterStatus');
+  });
+  it('computes requested metric leaders, catalog averages, empty results and legacy signal signatures', async () => {
+    const { client, fetchImpl } = setup([product('GTA', 'GTA 6', 10, 20, 1)], [product('GTA', 'GTA 6', 5, 10, 3)]);
+    expect(await client.compareSupplierStocks('GTA6', 'price')).toMatchObject({ metric: 'price', metricLeader: 'South' });
+    expect(await client.compareSupplierStocks('GTA6', 'lead_time')).toMatchObject({ metricLeader: 'North' });
+    expect(await client.compareSupplierStocks('GTA6', new AbortController().signal)).toMatchObject({ metric: 'stock', metricLeader: 'North' });
+    expect(await client.compareSupplierStocks(undefined, 'price')).toMatchObject({ overallLeader: 'South', overallPriceLeader: 'South', overallFastestDelivery: 'North' });
+    expect(await client.compareSupplierStocks(undefined, 'delivery')).toMatchObject({ metric: 'lead_time', overallLeader: 'North' });
+    for (const metric of ['invalid', 'constructor', null, 3]) await expect(client.compareSupplierStocks(undefined, metric)).rejects.toThrow('metric');
+    fetchImpl.mockResolvedValue(response([])); expect(await client.compareSupplierStocks()).toMatchObject({ overallPriceLeader: null, overallFastestDelivery: null, suppliers: [expect.objectContaining({ averageWholesalePrice: null, averageLeadTimeDays: null }), expect.any(Object)] });
   });
   it('supports partial names, explicit missing products and ambiguous matches', async () => {
     const { client } = setup([product('A', 'Game Alpha'), product('B', 'Game Beta')], []);

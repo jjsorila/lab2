@@ -1,9 +1,9 @@
 import { createGuardrailsService } from '../guardrails.js';
 import { createRouterTools } from '../../tools/routerTools.js';
 import { buildRouterSystemPrompt, buildHybridSynthesisPrompt } from './prompt.js';
+import { extractRouteDecision, inferDomainRoute, createRouteCalls, registryRole } from './routing.js';
 const fallback = 'I could not safely route that request. Please ask about internal stock or supplier stock, prices, or delivery.';
 const greeting = /^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[\s!.,?]*$/i;
-const scope = /\b(stock|inventor\w*|suppl\w*|vendor\w*|wholesale|warehouse|restock\w*|game\w*|price\w*|deliver\w*|catalog\w*)\b/i;
 const resultFor = (reply) => ({ reply, toolsUsed: [], routesUsed: [] });
 export function createRouterAgentService({ ollamaService, agentRegistry, supplierNames = [], model, env = process.env, guardrails = createGuardrailsService(), onWorkerError = () => {} }) {
   const agent = {
@@ -17,12 +17,21 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       const routerStatus = () => onStatus({ state: 'active', agent: agent.name, model: currentModel, label: `${agent.name} - ${currentModel}` });
       await routerStatus();
       if (greeting.test(input)) return resultFor('Hello! I can help with internal game inventory, supplier stock, wholesale prices, and delivery times.');
+      const inferredRoute = inferDomainRoute(input, supplierNames);
+      if (inferredRoute === 'policy' && !Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq')) {
+        return resultFor('Store policies are within the portal’s scope, but no policy source is configured in this lab. I can verify inventory, wholesale prices, and supplier lead times.');
+      }
       const message = await ollamaService.chat({
         modelOverride: currentModel, signal, tools: createRouterTools({ agentRegistry }),
         messages: [{ role: 'system', content: buildRouterSystemPrompt(supplierNames) }, ...cleanHistory, { role: 'user', content: input }]
       });
-      const calls = message.tool_calls;
-      if (!Array.isArray(calls) || !calls.length) return resultFor(scope.test(input) ? fallback : 'I can help with game inventory and suppliers. Please ask about stock, prices, comparisons, or delivery times.');
+      let calls = message.tool_calls;
+      if (!Array.isArray(calls) || !calls.length) {
+        const decision = extractRouteDecision(message.content, Object.values(agentRegistry).map(registryRole));
+        const route = inferredRoute === 'both' ? 'both' : decision?.route && decision.route !== 'none' ? decision.route : inferredRoute;
+        calls = createRouteCalls(route, agentRegistry, input);
+        if (!calls.length) return resultFor(inferredRoute ? fallback : 'I can help with game inventory and suppliers. Please ask about stock, prices, comparisons, or delivery times.');
+      }
       if (calls.length > 10) return resultFor(fallback);
       const routes = new Map();
       for (const call of calls) {
@@ -33,9 +42,16 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
           args = typeof call.function.arguments === 'string' ? JSON.parse(call.function.arguments) : call.function.arguments;
           if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid delegation arguments');
           workerQuery = args.query === undefined ? input : guardrails.validateInput(args.query);
-        } catch { return resultFor(fallback); }
+        } catch {
+          // A known route remains safe with the already-validated original query.
+          workerQuery = input;
+        }
         // Repeated delegation to the same specialist becomes one complete request.
         routes.set(name, { name, worker: agentRegistry[name], query: routes.has(name) ? input : workerQuery });
+      }
+      if (inferredRoute === 'both') for (const call of createRouteCalls('both', agentRegistry, input)) {
+        const name = call.function.name;
+        if (!routes.has(name)) routes.set(name, { name, worker: agentRegistry[name], query: input });
       }
       const selected = [...routes.values()];
       const workers = selected.map(({ worker }) => worker);

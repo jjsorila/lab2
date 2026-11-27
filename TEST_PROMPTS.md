@@ -16,6 +16,15 @@ Start the five services with `npm start`. Supplier values below refer to the tra
 | Compare suppliers for Rainbow Six | Stock 25, quote $18.00, lead time 2 days at both; all rankings Tie |
 | List supplier inventories | Both complete catalogs, exact wholesale prices, lead times, and totals |
 | Do suppliers have Minecraft? | Explicitly missing from reachable catalogs; no invented quotes or stock |
+| which supplier has elden ring stock? | Supplier route; Apex 60 units and Vanguard 45, with normalized title matching |
+| do you have elden ring stock? | Inventory route; exact current database count, no false router fallback |
+| List only out-of-stock supplier games. | Filtered supplier list; Hogwarts Legacy at Apex and Call of Duty at Vanguard; full-catalog summary counts remain labeled |
+| List available supplier games. | `in_stock` rows only; each supplier has four matches in the seed catalogs |
+| Which supplier is cheaper for Elden Ring? | Price metric; Vanguard $38.50 versus Apex $39.99 |
+| Which supplier can deliver Elden Ring fastest? | Lead-time metric; Apex two days versus Vanguard four |
+| Compare average supplier wholesale prices and lead times. | Apex $38.60 / 3.2 days; Vanguard $36.90 / 2.4 days; averages describe all catalog quotes |
+| Give me supplier tracking numbers. | Explicitly state that live tracking is unavailable; do not invent tracking data |
+| What is your refund policy? | Explain that no policy source is configured; do not dismiss store policies as unrelated or invent a refund policy |
 | We are low on GTA 6—check our stock and which supplier can restock it fastest. | Both workers; combined status label; current internal count; Vanguard has stock and the fastest one-day lead time |
 
 Check the badge sequence for a hybrid query: Router Agent → one combined Inventory Agent + Supplier Agent label → Router Agent → Ready. If worker models differ, the combined label should show each name with its own model. Health should list the router plus every registered specialist without editing the frontend.
@@ -23,6 +32,8 @@ Check the badge sequence for a hybrid query: Router Agent → one combined Inven
 For outage behavior, stop one supplier process while leaving the others running. The launcher should keep the remaining app services up. Repeat a supplier comparison: the healthy catalog remains visible, the failed supplier is marked unavailable, and a definitive cross-supplier leader is withheld. Restart the supplier using `npm run start:supplier:apex` or `npm run start:supplier:vanguard`. Change `SUPPLIER_MODEL` in root `.env`, verify the live health/model badge, then restore it. Supplier display names can be changed through their root `.env` name settings.
 
 Run `node --env-file=.env scripts/verify-lab2.js --chat` for the opt-in live API/SSE checks. Automated frontend tests are excluded; deep frontend testing is not required for this lab's backend changes.
+
+Run `node --env-file=.env scripts/verify-lab2.js --updated` for the targeted checks added by the revised plan. Backend unit tests separately force fenced JSON, commentary, malformed JSON, free-text output, missing hybrid routes, unknown tools, and malformed known-route arguments so recovery is verified independently of a particular model's output style.
 
 ## Lab 1 inventory regression prompts
 

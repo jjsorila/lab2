@@ -1,5 +1,31 @@
 # Lab 2 implementation and verification
 
+## Revised-plan verification — 2026-11-27
+
+Applied the revised routing, supplier filtering, availability, average, metric, and data-boundary requirements. The supplied plan text was preserved.
+
+- **70 backend tests passed across 14 files.** Coverage: statements 100%, branches 99.26%, functions 100%, lines 100%.
+- Router extraction accepts fenced/embedded JSON and validates semantic routes against registered workers. Clear domain queries recover from invalid JSON, free-text replies, or missing routes using deterministic intent rules. Known routes with malformed arguments use the validated original query; unknown tools remain rejected. Clear hybrid requests recover a missing worker without changing combined SSE status ownership.
+- Supplier product matching now strips punctuation as well as whitespace/case. Found rows expose `available: stock > 0`. Missing/unreachable records are not mislabeled as zero stock.
+- Catalog summaries include `outOfStockCount`, average wholesale prices, and average lead times. Optional stock filters affect returned product rows; `summaryScope` and `matchedProductCount` distinguish those rows from full-catalog statistics. Empty-catalog averages and incomplete-data leaders are null.
+- Price and delivery comparisons accept an explicit metric and return its precomputed leader. Catalog averages include all quotes, including out-of-stock quotes; per-product delivery eligibility still requires positive stock.
+- Unsupported supplier bin/tracking requests receive an explicit explanation. Store policy requests are recognized as within scope but do not invent policy when no policy source is configured.
+- The database backend, shared runner, guardrails, inventory agent, frontend, environment settings, and supplier fixtures were unchanged by this revision. No deep frontend tests or GitHub operations were performed.
+
+`node --env-file=.env scripts/verify-lab2.js --updated` passed its live service checks plus all four targeted chat cases:
+
+| Query/check | Verified result |
+| --- | --- |
+| which supplier has elden ring stock? | Supplier route, exact counts 60 and 45, normalized title matching, no false router fallback |
+| do you have elden ring stock? | Inventory route, existing database value 25 units at $59.99, no false router fallback |
+| List only out-of-stock supplier games. | One matching game per supplier: Hogwarts Legacy / Call of Duty; full-catalog statistics explicitly labeled |
+| Which supplier is cheaper for Elden Ring? Compare wholesale prices. | Price metric selected; Vanguard's $38.50 quote beats Apex's $39.99 quote |
+| Live supplier client | Availability flags, punctuation-normalized lookup, filters, average quotes $38.60 / $36.90, average lead times 3.2 / 2.4 days, price and delivery leaders, and partial-outage handling passed |
+
+Observed local CPU chat times were approximately 82, 34, 37, and 57 seconds respectively. Every case verified expected worker routes, tool execution where specified, SSE completion/Ready status, and reply chunk consistency. Unit tests independently forced malformed/fenced JSON and free-text routing so recovery does not depend on the live model emitting a particular format. All task-owned app processes were closed after verification.
+
+## Original Lab 2 implementation verification
+
 Verified locally on 2026-11-27 with Node 26.13.0, PostgreSQL, and the existing CPU-backed Ollama installation. The router used `qwen2.5:3b`; both specialists used `llama3.2:3b`.
 
 ## Scope and architecture

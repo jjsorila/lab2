@@ -21,6 +21,15 @@ const gta = await client.compareSupplierStocks('gta6');
 assert(gta.comparisonComplete); assert.equal(gta.stockGap, 35); assert.equal(gta.stockLeader, suppliers[1].name);
 const totals = await client.compareSupplierStocks();
 assert.deepEqual(totals.suppliers.map((supplier) => supplier.totalUnits), [140, 175]);
+assert.deepEqual(totals.suppliers.map((supplier) => supplier.outOfStockCount), [1, 1]);
+assert.deepEqual(totals.suppliers.map((supplier) => supplier.averageWholesalePrice), [38.6, 36.9]);
+assert.deepEqual(totals.suppliers.map((supplier) => supplier.averageLeadTimeDays), [3.2, 2.4]);
+assert((await client.getSupplierProductStock('elden, ring!')).suppliers.every((supplier) => supplier.found && supplier.available));
+const filtered = await client.listSupplierInventories('out_of_stock');
+assert.deepEqual(filtered.suppliers.map((supplier) => supplier.products.map((item) => item.name)), [['Hogwarts Legacy'], ['Call of Duty']]);
+assert(filtered.suppliers.every((supplier) => supplier.products.every((item) => item.available === false)));
+assert.equal((await client.compareSupplierStocks('elden ring', 'price')).metricLeader, suppliers[1].name);
+assert.equal((await client.compareSupplierStocks('elden ring', 'lead_time')).metricLeader, suppliers[0].name);
 assert.equal(totals.comparisons.find((item) => item.sku === 'GAME-R6').stockLeader, 'Tie');
 const partial = createSupplierClientService({ suppliers: [suppliers[0], { ...suppliers[1], url: 'http://127.0.0.1:1' }] });
 assert.deepEqual((await partial.compareSupplierStocks('GTA6')).suppliers.map((item) => item.reachable), [true, false]);
@@ -29,8 +38,14 @@ await json(`${backend}/api/products/summary`);
 assert.equal((await fetch(`${manager}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: '' }) })).status, 400);
 assert.equal((await fetch(`http://127.0.0.1:${process.env.INVENTORY_FE_PORT || 5173}`)).status, 200);
 console.log('PASS: five-service startup, registry health, read-only supplier APIs, normalized lookup, totals, ties, partial outage, input validation, and UI HTTP response.');
-if (!process.argv.includes('--chat')) process.exit();
-const cases = [
+if (!process.argv.includes('--chat') && !process.argv.includes('--updated')) process.exit();
+const elden = (await json(`${backend}/api/products/search?name=elden%20ring`)).find((item) => item.name === 'Elden Ring');
+const cases = process.argv.includes('--updated') ? [
+  { query: 'which supplier has elden ring stock?', routes: ['delegate_to_supplier_agent'], fragments: ['Elden Ring', '60 units', '45 units'] },
+  { query: 'do you have elden ring stock?', routes: ['delegate_to_inventory_agent'], fragments: ['Elden Ring', `${elden.stock} units`] },
+  { query: 'List only out-of-stock supplier games.', routes: ['delegate_to_supplier_agent'], tools: ['list_supplier_inventories'], fragments: ['Showing Out of Stock: 1', 'Hogwarts Legacy', 'Call of Duty'], exclude: ['Elden Ring'] },
+  { query: 'Which supplier is cheaper for Elden Ring? Compare wholesale prices.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['Requested metric: wholesale price', suppliers[1].name, '$38.50'] }
+] : [
   { query: 'Hello!', routes: [], fragments: ['Hello!'] },
   { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: [suppliers[0].name, suppliers[1].name, '35 units', '75 units'] },
   { query: 'Which supplier has more total stock? Compare supplier inventories and list their out-of-stock games.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['140 total units', '175 total units', 'Hogwarts Legacy', 'Call of Duty'] },
@@ -52,6 +67,7 @@ for (const test of cases) {
   assert.deepEqual([...done.data.routesUsed].sort(), [...test.routes].sort(), raw);
   for (const tool of test.tools || []) assert(done.data.toolsUsed.includes(tool), raw);
   for (const fragment of test.fragments) assert(done.data.reply.includes(fragment), raw);
+  for (const fragment of test.exclude || []) assert(!done.data.reply.includes(fragment), raw);
   const statuses = events.filter((event) => event.type === 'status').map((event) => event.data);
   assert.equal(statuses[0].agent, 'Router Agent'); assert.equal(statuses.at(-1).state, 'ready');
   if (test.hybrid) {

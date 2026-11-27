@@ -5,7 +5,7 @@ import { formatSupplierReply } from '../../src/services/supplierAgent/formatRepl
 import { buildSupplierSystemPrompt } from '../../src/services/supplierAgent/prompt.js';
 import { createAgentRunnerService } from '../../src/services/agentRunner.js';
 const item = { name: 'Game', stock: 0, wholesalePrice: 10.25, leadTimeDays: 3 };
-const supplier = { supplier: 'North', reachable: true, products: [item], totalUnits: 0, inStockCount: 0, outOfStockItems: [item] };
+const supplier = { supplier: 'North', reachable: true, products: [item], totalUnits: 0, inStockCount: 0, outOfStockCount: 1, outOfStockItems: [item], averageWholesalePrice: 10.25, averageLeadTimeDays: 3 };
 const comparison = { productName: 'Game', suppliers: [{ ...supplier, ...item, found: true }], comparisonComplete: true, stockLeader: 'North', stockGap: 0, priceLeader: 'North', fastestDelivery: null };
 it('defines and wires all three supplier tools with cancellation', async () => {
   expect(supplierToolDefinitions).toHaveLength(3);
@@ -13,10 +13,11 @@ it('defines and wires all three supplier tools with cancellation', async () => {
   const { handlers } = createSupplierTools({ supplierClient });
   const signal = new AbortController().signal;
   await handlers.get_supplier_product_stock({ productName: 'Game' }, { signal }); expect(supplierClient.getSupplierProductStock).toHaveBeenCalledWith('Game', signal);
-  await handlers.compare_supplier_stocks({}, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenCalledWith(undefined, signal);
-  for (const productName of [null, '', '   ']) { await handlers.compare_supplier_stocks({ productName }, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenLastCalledWith(undefined, signal); }
-  await handlers.compare_supplier_stocks({ productName: 'GTA 6' }, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenLastCalledWith('GTA 6', signal);
-  await handlers.list_supplier_inventories({}, { signal }); expect(supplierClient.listSupplierInventories).toHaveBeenCalledWith(signal);
+  await handlers.compare_supplier_stocks({}, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenCalledWith(undefined, undefined, signal);
+  for (const productName of [null, '', '   ']) { await handlers.compare_supplier_stocks({ productName }, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenLastCalledWith(undefined, undefined, signal); }
+  await handlers.compare_supplier_stocks({ productName: 'GTA 6', metric: 'price' }, { signal }); expect(supplierClient.compareSupplierStocks).toHaveBeenLastCalledWith('GTA 6', 'price', signal);
+  await handlers.list_supplier_inventories({}, { signal }); expect(supplierClient.listSupplierInventories).toHaveBeenCalledWith(undefined, signal);
+  await handlers.list_supplier_inventories({ filterStatus: 'in_stock' }, { signal }); expect(supplierClient.listSupplierInventories).toHaveBeenLastCalledWith('in_stock', signal);
 });
 it('exposes the strategy, live model, supplier names and sanitized history', async () => {
   const agentRunner = { run: vi.fn().mockResolvedValue({ reply: 'fallback', toolsUsed: [] }) };
@@ -57,6 +58,19 @@ it('formats product comparisons, totals, empty catalogs, ambiguities and offline
   expect(format('list_supplier_inventories', full)).toContain('unavailable catalogs are not counted as zero stock');
   expect(format('unknown', {})).toBe(''); expect(formatSupplierReply([])).toBe('');
   expect(formatSupplierReply([{ name: 'get_supplier_product_stock', result: comparison }, { name: 'compare_supplier_stocks', result: comparison }])).toBe(format('get_supplier_product_stock', comparison));
+  const filtered = format('list_supplier_inventories', { complete: true, filterStatus: 'in_stock', suppliers: [{ ...supplier, products: [], matchedProductCount: 0, averageWholesalePrice: null, averageLeadTimeDays: null }] });
+  expect(filtered).toContain('Summary counts and averages describe the full catalog'); expect(filtered).toContain('No catalog quotes'); expect(filtered).not.toContain('Out of Stock: Game');
+  expect(format('list_supplier_inventories', { complete: true, filterStatus: 'out_of_stock', suppliers: [{ ...supplier, matchedProductCount: 1 }] })).toContain('Showing Out of Stock: 1');
+  expect(format('compare_supplier_stocks', { ...comparison, metric: 'price', metricLeader: 'North' })).toContain('Requested metric: wholesale price; leader: North');
+  expect(format('compare_supplier_stocks', { ...comparison, metric: 'lead_time', metricLeader: null })).toContain('no eligible supplier');
+  expect(format('compare_supplier_stocks', { complete: true, metric: 'price', overallLeader: 'North', overallPriceLeader: 'North', overallFastestDelivery: 'North', overallStockLeader: 'North', suppliers: [supplier], comparisons: [] })).toContain('Requested catalog metric: wholesale price; leader: North');
+});
+it('states unsupported supplier data limits directly or alongside verified stock results', async () => {
+  const agentRunner = { run: vi.fn().mockResolvedValue({ reply: 'verified stock', toolsUsed: [] }) };
+  const agent = createSupplierAgentService({ model: 'worker', tools: {}, agentRunner });
+  expect(await agent.handleQuery('Give me supplier tracking numbers')).toMatchObject({ toolsUsed: [], reply: expect.stringContaining('not provided') });
+  expect(agentRunner.run).not.toHaveBeenCalled();
+  expect((await agent.handleQuery('Give me supplier stock and bin locations')).reply).toContain('verified stock\n\nSupplier data includes');
 });
 it('uses the unchanged runner short-circuit hook for outages before a second model pass', async () => {
   const result = { ...comparison, complete: false, comparisonComplete: false, message: 'Comparison incomplete', suppliers: [{ supplier: 'North', reachable: false, error: 'offline' }] };

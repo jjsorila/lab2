@@ -24,7 +24,7 @@ describe('router', () => {
     const { router, ollamaService } = setup();
     expect((await router.handleQuery('Tell me a joke')).reply).toContain('I can help with game inventory');
     ollamaService.chat.mockResolvedValue({ tool_calls: [], content: '999 copies' });
-    expect((await router.handleQuery('our stock')).reply).toContain('could not safely route');
+    expect(await router.handleQuery('our stock')).toMatchObject({ reply: 'Store: 3 units', routesUsed: [inv] });
     expect(buildRouterSystemPrompt()).toContain('TOOL_RULES'); expect(buildHybridSynthesisPrompt()).toContain('GROUNDING_RULES');
   });
   it('delegates one worker with dynamic status and forwards sanitized context', async () => {
@@ -76,12 +76,52 @@ describe('router', () => {
     ollamaService.chat.mockResolvedValueOnce({ tool_calls: [call(inv), call(sup)] }).mockRejectedValueOnce(new Error('offline'));
     await expect(router.handleQuery('hybrid', [], { signal: controller.signal })).rejects.toThrow('cancelled');
   });
-  it('rejects unknown, prototype, malformed, overlong and excessive delegation before running workers', async () => {
+  it('rejects unknown, prototype and excessive delegation before running workers', async () => {
     const { router, inventory, ollamaService } = setup();
-    for (const calls of [[call('unknown')], [call('constructor')], [null], [call(inv, '{bad')], [call(inv, null)], [call(inv, [])], [call(inv, { query: '' })], [call(inv, { query: 'x'.repeat(1001) })], Array(11).fill(call())]) {
+    for (const calls of [[call('unknown')], [call('constructor')], [null], Array(11).fill(call())]) {
       ollamaService.chat.mockResolvedValue({ tool_calls: calls }); expect((await router.handleQuery('stock')).routesUsed).toEqual([]);
     }
     expect(inventory.handleQuery).not.toHaveBeenCalled();
+  });
+  it('recovers malformed known-route arguments with the validated original query', async () => {
+    const { router, inventory, ollamaService } = setup();
+    for (const args of ['{bad', null, [], { query: '' }, { query: 'x'.repeat(1001) }]) {
+      ollamaService.chat.mockResolvedValue({ tool_calls: [call(inv, args)] });
+      expect((await router.handleQuery('our stock')).routesUsed).toEqual([inv]);
+      expect(inventory.handleQuery.mock.lastCall[0]).toBe('our stock');
+    }
+  });
+  it('accepts fenced and embedded JSON decisions and recovers free-text domain routes', async () => {
+    const { router, inventory, supplier, ollamaService } = setup();
+    for (const content of ['```json\n{"route":"supplier"}\n```', 'Decision: {"route":"supplier"} Done.', '{bad} then {"route":"supplier"}']) {
+      ollamaService.chat.mockResolvedValue({ content }); expect((await router.handleQuery('which supplier has elden ring stock?')).routesUsed).toEqual([sup]);
+    }
+    for (const content of ['I cannot route this.', '{"route":"none"}', '{"route":"unknown"}', '{"unrelated":true}']) {
+      ollamaService.chat.mockResolvedValue({ content }); expect((await router.handleQuery('do you have elden ring stock?')).routesUsed).toEqual([inv]);
+    }
+    expect(inventory.handleQuery.mock.lastCall[0]).toBe('do you have elden ring stock?');
+    expect(supplier.handleQuery).toHaveBeenCalled();
+  });
+  it('repairs an omitted hybrid route and preserves combined status semantics', async () => {
+    const { router, supplier, ollamaService } = setup();
+    ollamaService.chat.mockResolvedValueOnce({ tool_calls: [call(inv)] }).mockResolvedValueOnce({ content: 'synthesis' });
+    const onStatus = vi.fn();
+    expect((await router.handleQuery('Compare our stock and supplier delivery times', [], { onStatus })).routesUsed).toEqual([inv, sup]);
+    expect(supplier.handleQuery.mock.lastCall[0]).toBe('Compare our stock and supplier delivery times');
+    expect(onStatus.mock.calls[1][0].label).toContain('Inventory Agent + Supplier Agent');
+    ollamaService.chat.mockResolvedValue({ content: '{"route":"inventory"}' });
+    expect((await router.handleQuery('Compare store stock versus suppliers')).routesUsed).toEqual([inv, sup]);
+  });
+  it('explains unconfigured store policies without calling them off-topic or inventing policy', async () => {
+    const { router, ollamaService } = setup();
+    expect(await router.handleQuery('What is your refund policy?')).toMatchObject({ routesUsed: [], reply: expect.stringContaining('no policy source') });
+    expect(ollamaService.chat).not.toHaveBeenCalled();
+  });
+  it('fails safely for a valid decision without a registered worker', async () => {
+    const { ollamaService } = setup();
+    const router = createRouterAgentService({ ollamaService, model: 'router', agentRegistry: {} });
+    ollamaService.chat.mockResolvedValue({ content: '{"route":"supplier"}' });
+    expect((await router.handleQuery('supplier stock')).reply).toContain('could not safely route');
   });
   it('supports future registry workers and model injection without changing the loop', async () => {
     const { agentRegistry, ollamaService } = setup();
