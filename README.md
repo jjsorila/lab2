@@ -1,16 +1,16 @@
-# Inventory Portal — Lab 1
+# Inventory & Supplier Portal — Lab 2
 
-A local, read-only game inventory chat portal. React + Vite + Tailwind serves the UI, an Express manager runs an Ollama tool-calling agent, and an Express backend reads PostgreSQL through Sequelize v6.
+A local, read-only game inventory and supplier portal. An Ollama router delegates to the existing inventory agent, a supplier agent, or both in parallel. PostgreSQL/Sequelize provides internal inventory; two local `json-server` APIs provide mock wholesale catalogs. The existing light React UI renders all agent/model badges from backend status events.
 
 ## First boot
 
 Requires Node **22.12 or newer**, PostgreSQL, and Ollama. All commands below run from the repository root.
 
-1. Run `npm install` (npm workspaces installs all three apps).
+1. Run `npm install` (npm workspaces installs all three apps and the root supplier API dependency).
 2. Copy `.env.example` to `.env` and set your local database credentials. This is the **only** `.env` file. `DATABASE_URL` takes precedence over discrete `DB_*` connection fields; update both if you keep both.
 3. Start PostgreSQL. Run `npm run setup:db` once to create `inventory_db` using Sequelize's database interface. It is safe to repeat; the configured user needs permission to create databases. Alternatively provision the database yourself.
-4. Start Ollama and run `ollama pull llama3.2:3b` (or install another tool-capable model and set `INVENTORY_MODEL`).
-5. Run `npm start`, then open **http://localhost:5173**.
+4. Start Ollama and install the configured models: `ollama pull qwen2.5:3b` for the router and `ollama pull llama3.2:3b` for both workers by default. Any tool-capable models can be selected independently in root `.env`.
+5. Run `npm start`, then open **http://localhost:5173**. This starts the inventory backend (4001), manager (4002), two supplier APIs (4003 and 4004), and UI (5173).
 
 The backend syncs the schema and seeds five fictional sample inventory records on startup. Existing SKU records are never overwritten. Set `SEED_ON_START=false` to disable automatic seeding; `npm run seed` runs it manually. Sample prices and quantities are lab data, not real retail availability.
 
@@ -20,20 +20,25 @@ The development servers bind to loopback. The portal uses Vite's `/api` proxy to
 
 | Command | Purpose |
 | --- | --- |
-| `npm start` | Run all three apps, with backend workspace + root `.env` watching |
+| `npm start` | Run all five services, with backend workspace + root `.env` watching |
+| `npm start -- --no-watch` | Run five services without backend restarts during longer live checks |
+| `npm run start:supplier:apex` | Start the Apex mock API independently |
+| `npm run start:supplier:vanguard` | Start the Vanguard mock API independently |
 | `npm run setup:db` | Create the configured PostgreSQL database if absent |
 | `npm run seed` | Sync tables and insert missing sample SKUs |
 | `npm test` | Isolated backend Vitest tests |
 | `npm run test:coverage` | Combined backend service coverage, with a 90% threshold on all four metrics |
 | `npm run build` | Build React for production |
 
-With the app running, `node --env-file=.env scripts/verify-local.js` checks the live REST contract. Add `--chat` to exercise five real Ollama queries and validate SSE ordering, tools, reply facts, and completion. This is an opt-in live check, not part of the isolated Vitest suite.
+With the app running, `node --env-file=.env scripts/verify-lab2.js` checks all five services, supplier totals and ties, read-only APIs, normalized matching, partial outages, and registry health. Add `--chat` to exercise real Ollama routing, supplier comparison, catalog totals, greetings, and a hybrid restock query with combined SSE statuses. The original `scripts/verify-local.js` remains available for Lab 1 inventory checks. These opt-in live checks are separate from the isolated Vitest suite.
 
 Press Ctrl+C to stop. Each workspace also has its own `npm start` script. The root launcher executes Node directly rather than relying on OS-specific shell command syntax.
 
 ## Configuration
 
-The root `.env.example` documents ports, connection pooling, model names, and future agent placeholders. Only the inventory agent is active in Lab 1. Change `INVENTORY_MODEL` in `.env`; Node's watchers restart the manager, and `/api/health` reports the new configuration. The browser refreshes health on load, focus, and every 15 seconds. Changes to frontend/proxy ports require restarting `npm start`.
+The root `.env.example` documents ports, connection pooling, model names, supplier URLs and names, and future agent placeholders. Lab 2 activates the router (`ROUTER_MODEL`), inventory worker (`INVENTORY_MODEL`), and supplier worker (`SUPPLIER_MODEL`). Change a model in root `.env`; Node's watchers restart the manager, and `/api/health` reports the new configuration. The browser refreshes health on load, focus, and every 15 seconds. Changes to supplier API or frontend/proxy ports require restarting `npm start`.
+
+`SUPPLIER_APEX_NAME` and `SUPPLIER_VANGUARD_NAME` control supplier display names in both router and supplier prompts and tool results. Supplier API URLs and ports are also configured in the same root file. `SUPPLIER_TIMEOUT_MS` defaults to 10000. Keep each supplier URL consistent with its port. Existing local database credentials are preserved.
 
 `OLLAMA_DISABLE_THINKING=true` sends `think:false`; set it to false to omit that flag for a model that does not support it. Requests default to a 120-second Ollama timeout and 10-second inventory HTTP timeout. Cancel a pending chat with Stop. Tools are read-only, allow-listed, and limited to two rounds, with a maximum of ten calls per round. Replies without any verified tool execution are replaced with a safe fallback.
 
@@ -56,10 +61,28 @@ Indexes cover unique SKU, stock, category, price, name, and `(stock, lowStockThr
 
 Manager at `http://localhost:4002`:
 
-- `GET /api/health`: `{ status, agents: [{ id, name, model }] }`, built from the agent strategies.
+- `GET /api/health`: `{ status, agents: [{ id, name, model }] }`, built from the router plus its live registry of worker strategies.
 - `POST /api/chat`: JSON `{ query, history: [{ role, content }] }`, returns SSE.
 
 SSE events: `status` (backend-provided label), `tool` (executed tool name), `token` (`{ text }` reply chunk), `done` (`{ reply, toolsUsed }`), `error` (`{ message }`). The manager sends keepalive comments while waiting for Ollama and resets status to Ready on completion or error. Ollama tool rounds use complete messages; reply chunks are delivered after synthesis, rather than claiming token-level model streaming.
+
+Lab 2's `done` event additionally contains `routesUsed`, listing the delegation tool names. Greetings and declined off-topic requests have no routes. Hybrid requests emit one combined worker status; workers receive no individual status callback, so they cannot overwrite the combined badge. The router emits its status again for synthesis. Its displayed answer preserves verified worker replies rather than allowing generated synthesis to invent numbers or omit outage warnings. If synthesis fails, verified worker results are still returned with `synthesisUnavailable: true`.
+
+## Supplier catalogs and tools
+
+The tracked JSON files in `suppliers/` provide fictional lab data. Each API exposes `GET /products` with `{ id, sku, name, stock, wholesalePrice, leadTimeDays }`. Both servers bind to loopback and reject writes with HTTP 405. Catalog paths resolve relative to the launcher file, independent of its working directory. To change fixture data, edit the JSON and restart the corresponding supplier process.
+
+The default fixtures include 140 total units at Apex Supply and 175 at Vanguard Wholesale. GTA 6 has 40 versus 75 units (35-unit gap); Vanguard's quote is $50.00 with a one-day lead time versus Apex's $52.50 with three days. Rainbow Six ties on stock, quote, and delivery. Apex has Hogwarts Legacy out of stock; Vanguard has Call of Duty out of stock.
+
+The supplier agent exposes:
+
+- `get_supplier_product_stock(productName)`: both suppliers' product records and precomputed stock, price, and delivery leaders.
+- `compare_supplier_stocks(productName?)`: one-game comparison when named; otherwise full supplier totals, zero-stock lists, overall stock leader, and comparisons by SKU.
+- `list_supplier_inventories()`: complete catalogs and per-supplier totals.
+
+Matching normalizes Unicode, spaces, case, hyphens, and underscores; `gta6` matches `GTA 6`. Exact names/SKUs take precedence over partial names. Ambiguous names require clarification. All numbers, totals, rankings, and gaps are computed in the supplier client before the model receives results. Fastest delivery ranks only suppliers with positive stock; wholesale-price leaders can include an out-of-stock quote, and exact availability is shown alongside each quote. Ties are reported explicitly.
+
+Supplier requests run through `Promise.allSettled`. An offline, malformed, or oversized catalog is returned as `{ supplier, reachable: false, error }` alongside healthy data. A missing SKU is distinct from zero stock. Incomplete product comparisons suppress leader fields; an unavailable catalog suppresses the overall stock leader rather than being counted as zero. The supplier agent uses the existing runner's short-circuit hook for outages or missing matches, so it returns verified findings before another model pass. Repeated identical tool findings are rendered once. The launcher keeps the app running when a supplier exits. Restart that supplier using its standalone start command. User cancellation aborts the request rather than reporting an outage.
 
 ## Extending the foundation
 
@@ -69,4 +92,6 @@ SSE events: `status` (backend-provided label), `tool` (executed tool name), `tok
 - `createInventoryAgentService` exposes `{ id, name, model, handleQuery }`. Prompts live separately with ROLE, TOOL_RULES, GROUNDING_RULES, and OUTPUT_FORMAT sections. Combined explicit low-stock/out-of-stock requests supply required tool calls to prevent small models omitting a status. Final inventory facts are formatted from verified tool results, so synthesis cannot invent counts or prices.
 - Factories accept injected dependencies. Backend unit tests do not require PostgreSQL or Ollama. Frontend tests are intentionally excluded under `CONSTITUTION.md`.
 
-See [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks and [VERIFICATION.md](VERIFICATION.md) for the implementation run's recorded results.
+Lab 2 adds `createSupplierClientService`, `createSupplierTools`, and `createSupplierAgentService`. `createRouterAgentService` maps delegation tool names to worker strategies in `agentRegistry`; routing tool schemas and health metadata come from the same registry. Registering a future worker and its delegation name extends the loop without editing it. The database backend, shared runner, guardrails, inventory agent, and frontend remain unchanged from the imported Lab 1 foundation.
+
+See [Lab 2 PLAN.md](<Lab 2 PLAN.md>) for the brief, [TEST_PROMPTS.md](TEST_PROMPTS.md) for manual checks, and [LAB2_VERIFICATION.md](LAB2_VERIFICATION.md) for Lab 2 results. [VERIFICATION.md](VERIFICATION.md) preserves the earlier Lab 1 verification record.

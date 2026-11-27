@@ -4,12 +4,15 @@
   "engines": { "node": ">=22.12" },
   "scripts": {
     "start": "node scripts/start.js",
+    "start:supplier:apex": "node --env-file=.env scripts/start-supplier.js apex",
+    "start:supplier:vanguard": "node --env-file=.env scripts/start-supplier.js vanguard",
     "seed": "npm run seed -w inventory-be",
     "setup:db": "npm run setup:db -w inventory-be",
     "build": "npm run build -w inventory-fe",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node scripts/coverage-all.js"
   },
+  "dependencies": { "json-server": "0.17.4" },
   "devDependencies": { "vitest": "^4.0.0", "@vitest/coverage-v8": "^4.0.0" },
   "overrides": { "sequelize": { "uuid": "^11.1.1" } }
 }

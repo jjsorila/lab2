@@ -4,6 +4,20 @@ import { createInventoryClientService } from './services/inventoryClientService.
 import { createInventoryTools } from './tools/inventoryTools.js';
 import { createAgentRunnerService } from './services/agentRunner.js';
 import { createInventoryAgentService } from './services/inventoryAgent/inventoryAgentService.js';
-const agent = createInventoryAgentService({ agentRunner: createAgentRunnerService({ ollamaService: createOllamaService() }), tools: createInventoryTools({ inventoryClient: createInventoryClientService() }) });
-const server = createApp({ agent }).listen(Number(process.env.INVENTORY_MANAGER_PORT || 4002), '127.0.0.1', () => console.log('Inventory manager ready.'));
+import { createSupplierConfig } from './config/suppliers.js';
+import { createSupplierClientService } from './services/supplierClientService.js';
+import { createSupplierTools } from './tools/supplierTools.js';
+import { createSupplierAgentService } from './services/supplierAgent/supplierAgentService.js';
+import { createRouterAgentService } from './services/routerAgent/routerAgentService.js';
+const ollamaService = createOllamaService();
+const agentRunner = createAgentRunnerService({ ollamaService });
+const suppliers = createSupplierConfig();
+const supplierNames = suppliers.map((supplier) => supplier.name);
+const inventoryAgent = createInventoryAgentService({ agentRunner, tools: createInventoryTools({ inventoryClient: createInventoryClientService() }) });
+const supplierAgent = createSupplierAgentService({ agentRunner, supplierNames, tools: createSupplierTools({ supplierClient: createSupplierClientService({ suppliers }) }) });
+const agentRegistry = { delegate_to_inventory_agent: inventoryAgent, delegate_to_supplier_agent: supplierAgent };
+const routerAgent = createRouterAgentService({ ollamaService, agentRegistry, supplierNames,
+  onWorkerError: (worker, error) => console.error(`${worker.name} request failed: ${error.message}`)
+});
+const server = createApp({ agent: routerAgent }).listen(Number(process.env.INVENTORY_MANAGER_PORT || 4002), '127.0.0.1', () => console.log('Inventory and supplier manager ready.'));
 process.on('SIGINT', () => server.close()); process.on('SIGTERM', () => server.close());

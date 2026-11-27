@@ -1,5 +1,31 @@
 # Manual verification
 
+## Lab 2 routing and suppliers
+
+Start the five services with `npm start`. Supplier values below refer to the tracked mock catalogs; internal values depend on your existing database. Keep the current light UI and use its existing dynamic status badge.
+
+| Prompt | Expected route and facts |
+| --- | --- |
+| Hello! | Router greeting; no worker delegation or inventory claims |
+| Tell me a joke about the weather | Polite scope response; no worker delegation |
+| How many GTA 6 copies do we have? | Inventory worker only; exact database count and retail price |
+| Which supplier has more GTA 6 stock? | Supplier worker only; Vanguard 75 versus Apex 40; gap 35 units |
+| Do suppliers have gta6 available? | Supplier lookup normalizes spacing/case and returns both offers |
+| Which supplier has more total stock? | Precomputed totals: Apex 140, Vanguard 175; Vanguard overall leader |
+| Which games are out of stock at suppliers? | Apex: Hogwarts Legacy; Vanguard: Call of Duty; do not confuse missing records with zero stock |
+| Compare suppliers for Rainbow Six | Stock 25, quote $18.00, lead time 2 days at both; all rankings Tie |
+| List supplier inventories | Both complete catalogs, exact wholesale prices, lead times, and totals |
+| Do suppliers have Minecraft? | Explicitly missing from reachable catalogs; no invented quotes or stock |
+| We are low on GTA 6—check our stock and which supplier can restock it fastest. | Both workers; combined status label; current internal count; Vanguard has stock and the fastest one-day lead time |
+
+Check the badge sequence for a hybrid query: Router Agent → one combined Inventory Agent + Supplier Agent label → Router Agent → Ready. If worker models differ, the combined label should show each name with its own model. Health should list the router plus every registered specialist without editing the frontend.
+
+For outage behavior, stop one supplier process while leaving the others running. The launcher should keep the remaining app services up. Repeat a supplier comparison: the healthy catalog remains visible, the failed supplier is marked unavailable, and a definitive cross-supplier leader is withheld. Restart the supplier using `npm run start:supplier:apex` or `npm run start:supplier:vanguard`. Change `SUPPLIER_MODEL` in root `.env`, verify the live health/model badge, then restore it. Supplier display names can be changed through their root `.env` name settings.
+
+Run `node --env-file=.env scripts/verify-lab2.js --chat` for the opt-in live API/SSE checks. Automated frontend tests are excluded; deep frontend testing is not required for this lab's backend changes.
+
+## Lab 1 inventory regression prompts
+
 Run `npm start` with PostgreSQL and Ollama running, then open http://localhost:5173. These expected values apply to the initial seed only.
 
 | Prompt | Expected grounded facts |
