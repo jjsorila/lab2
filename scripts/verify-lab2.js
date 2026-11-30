@@ -42,20 +42,24 @@ if (!process.argv.includes('--chat') && !process.argv.includes('--updated') && !
 const elden = (await json(`${backend}/api/products/search?name=elden%20ring`)).find((item) => item.name === 'Elden Ring');
 const cases = process.argv.includes('--priority') ? [
   { query: 'which supplier has minecraft stock?', routes: ['delegate_to_supplier_agent'], fragments: [], missing: 'minecraft', exclude: totals.suppliers.flatMap((supplier) => supplier.products.map((item) => item.name)) },
-  { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], fragments: ['GTA 6', '40 units', '75 units', suppliers[1].name], natural: true },
+  { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], fragments: ['GTA 6', '40 units', '75 units', suppliers[1].name], exclude: ['$', 'days', 'SKU:'] },
+  { query: 'Which supplier is cheaper for Elden Ring?', routes: ['delegate_to_supplier_agent'], fragments: ['$39.99', '$38.50', `Lowest wholesale quote: ${suppliers[1].name}`], exclude: ['units', 'days'] },
+  { query: 'Which supplier is fastest for Elden Ring?', routes: ['delegate_to_supplier_agent'], fragments: ['listed lead time: 2 days', 'listed lead time: 4 days', `Shortest listed lead time with stock: ${suppliers[0].name}`], exclude: ['$', 'guarantee'] },
+  { query: 'Who is the best supplier?', routes: ['delegate_to_supplier_agent'], fragments: ['Are you prioritizing wholesale price, stock, or listed lead time?'] },
+  { query: 'Hello!', routes: [], fragments: [] },
   { query: 'We are low on GTA 6—check our stock and which supplier can restock it fastest.', routes: ['delegate_to_inventory_agent', 'delegate_to_supplier_agent'], fragments: ['GTA 6', '3 units', suppliers[1].name], hybrid: true }
 ] : process.argv.includes('--updated') ? [
   { query: 'which supplier has elden ring stock?', routes: ['delegate_to_supplier_agent'], fragments: ['Elden Ring', '60 units', '45 units'] },
   { query: 'do you have elden ring stock?', routes: ['delegate_to_inventory_agent'], fragments: ['Elden Ring', `${elden.stock} units`] },
   { query: 'List only out-of-stock supplier games.', routes: ['delegate_to_supplier_agent'], tools: ['list_supplier_inventories'], fragments: ['Showing Out of Stock: 1', 'Hogwarts Legacy', 'Call of Duty'], exclude: ['Elden Ring'] },
-  { query: 'Which supplier is cheaper for Elden Ring? Compare wholesale prices.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['Requested metric: wholesale price', suppliers[1].name, '$38.50'] }
+  { query: 'Which supplier is cheaper for Elden Ring? Compare wholesale prices.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['Lowest wholesale quote', suppliers[1].name, '$38.50'] }
 ] : [
-  { query: 'Hello!', routes: [], fragments: ['Hello!'] },
+  { query: 'Hello!', routes: [], fragments: [] },
   { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: [suppliers[0].name, suppliers[1].name, '35 units', '75 units'] },
   { query: 'Which supplier has more total stock? Compare supplier inventories and list their out-of-stock games.', routes: ['delegate_to_supplier_agent'], tools: ['compare_supplier_stocks'], fragments: ['140 total units', '175 total units', 'Hogwarts Legacy', 'Call of Duty'] },
   { query: 'We are low on GTA 6—check our stock and which supplier can restock it fastest.', routes: ['delegate_to_inventory_agent', 'delegate_to_supplier_agent'], fragments: ['GTA 6', '3 units', suppliers[1].name], hybrid: true }
 ];
-for (const test of cases.filter((item) => !process.argv.includes('--only-natural') || item.natural || item.hybrid)) {
+for (const test of cases) {
   const start = Date.now();
   const response = await fetch(`${manager}/api/chat`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: test.query }), signal: AbortSignal.timeout(300000)
@@ -69,11 +73,11 @@ for (const test of cases.filter((item) => !process.argv.includes('--only-natural
   assert(!events.some((event) => event.type === 'error'), raw);
   const done = events.find((event) => event.type === 'done'); assert(done, raw);
   assert.deepEqual([...done.data.routesUsed].sort(), [...test.routes].sort(), raw);
+  if (!test.routes.length) assert.deepEqual(done.data.toolsUsed, [], raw);
   for (const tool of test.tools || []) assert(done.data.toolsUsed.includes(tool), raw);
   for (const fragment of test.fragments) assert(done.data.reply.includes(fragment), raw);
   for (const fragment of test.exclude || []) assert(!done.data.reply.includes(fragment), raw);
   if (test.missing) { assert(done.data.reply.toLowerCase().includes(test.missing), raw); assert(/not in|not found|no .*match/i.test(done.data.reply), raw); }
-  if (test.natural) assert(!done.data.reply.startsWith('GTA 6:'), raw);
   const statuses = events.filter((event) => event.type === 'status').map((event) => event.data);
   assert.equal(statuses[0].agent, 'Router Agent'); assert.equal(statuses.at(-1).state, 'ready');
   if (test.hybrid) {

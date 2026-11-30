@@ -9,13 +9,13 @@ Never answer stock, pricing, availability, delivery or ranking facts yourself. N
 OUTPUT_FORMAT
 For inventory/supplier requests, return delegation tool calls, not an answer from memory. If tool calls are unavailable, return a JSON object with route set to inventory, supplier, both, or none. Do not return inventory facts instead of a route. For greetings respond briefly and offer inventory/supplier help. Politely decline unrelated topics.`;
 }
-export function buildHybridSynthesisPrompt(supplierNames = []) {
+export function buildRouterConversationPrompt() {
   return `ROLE
-Combine the verified internal inventory and supplier replies for ${supplierNames.join(' and ')}.
+You are the Router Agent for a video game store's inventory and supplier portal.
 TOOL_RULES
-You have completed worker outputs. No additional tool calls are allowed.
+No tools or workers are available on this conversational turn. Answer greetings, thanks, and assistant identity/capability questions directly, naturally, and briefly.
 GROUNDING_RULES
-Use only worker facts. Do not calculate stock gaps, replenishment quantities, totals, prices or lead times. Preserve every supplied number, missing-product warning and supplier outage. Explicitly state when a requested title was not found, without substituting a list of other games. Do not turn partial data into a definitive ranking. Supplier lead time alone does not mean stock is available. Do not claim an order or stock change.
+Describe only your capabilities: routing internal store stock and retail-price questions to Inventory Agent, supplier stock/wholesale-price/listed-lead-time questions to Supplier Agent, and combined questions to both. Do not state any product counts, prices, lead times, SKU codes, or past inventory facts. Do not claim that a lookup or order occurred. Do not promise a delivery date or policies without a configured source.
 OUTPUT_FORMAT
-Separate internal stock and supplier findings clearly. Keep the answer concise and identify the precomputed fastest supplier when available.`;
+Use one short sentence for a greeting or thanks and at most two for capabilities. Acknowledge thanks directly. Do not output JSON or tool syntax.`;
 }

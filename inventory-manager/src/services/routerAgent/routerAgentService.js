@@ -1,9 +1,9 @@
 import { createGuardrailsService } from '../guardrails.js';
 import { createRouterTools } from '../../tools/routerTools.js';
-import { buildRouterSystemPrompt, buildHybridSynthesisPrompt } from './prompt.js';
+import { buildRouterSystemPrompt, buildRouterConversationPrompt } from './prompt.js';
 import { extractRouteDecision, inferDomainRoute, createRouteCalls, registryRole } from './routing.js';
 const fallback = 'I could not safely route that request. Please ask about internal stock or supplier stock, prices, or delivery.';
-const greeting = /^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[\s!.,?]*$/i;
+const greeting = /^(hi|hello|hey|good morning|good afternoon|good evening|thanks( a lot)?|thank you( very much)?|who are you|what (can|do) you (do|help( me)? with)|how can you help( me)?)[\s!.,?]*$/i;
 const resultFor = (reply) => ({ reply, toolsUsed: [], routesUsed: [] });
 export function createRouterAgentService({ ollamaService, agentRegistry, supplierNames = [], model, env = process.env, guardrails = createGuardrailsService(), onWorkerError = () => {} }) {
   const agent = {
@@ -16,13 +16,25 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       if (!currentModel) throw new Error('Set ROUTER_MODEL in the root .env.');
       const routerStatus = () => onStatus({ state: 'active', agent: agent.name, model: currentModel, label: `${agent.name} - ${currentModel}` });
       await routerStatus();
-      if (greeting.test(input)) return resultFor('Hello! I can help with internal game inventory, supplier stock, wholesale prices, and delivery times.');
+      if (greeting.test(input)) {
+        const safeReply = 'I can help with store inventory, supplier stock, wholesale prices, and listed lead times.';
+        try {
+          const message = await ollamaService.chat({ modelOverride: currentModel, signal, temperature: 0.25, messages: [
+            { role: 'system', content: buildRouterConversationPrompt() }, { role: 'user', content: input }
+          ] });
+          const reply = typeof message.content === 'string' ? message.content.trim() : '';
+          return resultFor(!reply || message.tool_calls?.length || /^(?:```|[\[{])/.test(reply) ? safeReply : reply);
+        } catch {
+          signal?.throwIfAborted();
+          return resultFor(safeReply);
+        }
+      }
       const inferredRoute = inferDomainRoute(input, supplierNames);
       if (inferredRoute === 'policy' && !Object.values(agentRegistry).some((worker) => registryRole(worker) === 'faq')) {
         return resultFor('Store policies are within the portal’s scope, but no policy source is configured in this lab. I can verify inventory, wholesale prices, and supplier lead times.');
       }
       const message = await ollamaService.chat({
-        modelOverride: currentModel, signal, tools: createRouterTools({ agentRegistry }),
+        modelOverride: currentModel, signal, temperature: 0, tools: createRouterTools({ agentRegistry }),
         messages: [{ role: 'system', content: buildRouterSystemPrompt(supplierNames) }, ...cleanHistory, { role: 'user', content: input }]
       });
       let calls = message.tool_calls;
@@ -80,19 +92,10 @@ export function createRouterAgentService({ ollamaService, agentRegistry, supplie
       const routesUsed = selected.map(({ name }) => name);
       if (results.length === 1) return { ...results[0], toolsUsed, routesUsed };
       await routerStatus();
-      let synthesisUnavailable = false;
-      try {
-        await ollamaService.chat({ modelOverride: currentModel, signal, messages: [
-          { role: 'system', content: buildHybridSynthesisPrompt(supplierNames) },
-          { role: 'user', content: JSON.stringify({ query: input, workers: results.map((result, index) => ({ agent: workers[index].name, reply: result.reply })) }) }
-        ] });
-      } catch {
-        signal?.throwIfAborted();
-        synthesisUnavailable = true;
-      }
-      // Preserve verified worker facts even if small-model synthesis adds numbers or drops a warning.
+      signal?.throwIfAborted();
+      // Compose labeled worker facts directly; there is no hybrid rewriting call.
       const reply = results.map((result, index) => `${workers[index].name}:\n\n${result.reply}`).join('\n\n');
-      return { reply, toolsUsed, routesUsed, ...(synthesisUnavailable ? { synthesisUnavailable: true } : {}) };
+      return { reply, toolsUsed, routesUsed };
     }
   };
   return agent;

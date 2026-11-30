@@ -29,8 +29,8 @@ it('exposes the strategy, live model, supplier names and sanitized history', asy
   expect(onStatus).toHaveBeenCalledWith({ state: 'active', agent: 'Supplier Agent', model: 'two', label: 'Supplier Agent - two' });
   expect(agentRunner.run).toHaveBeenCalledWith(expect.objectContaining({ model: 'two', history: [], query: 'stock', systemPrompt: expect.stringContaining('Renamed North') }));
   await agent.handleQuery('stock');
-  expect(agentRunner.run.mock.lastCall[0].shortCircuit([{ result: { complete: true, found: true } }])).toBeNull();
-  expect(agentRunner.run.mock.lastCall[0].shortCircuit([{ name: 'get_supplier_product_stock', result: { ...comparison, found: false } }])).toContain('Game:');
+  expect(agentRunner.run.mock.lastCall[0].shortCircuit([{ name: 'get_supplier_product_stock', result: comparison }])).toContain('0 units');
+  expect(agentRunner.run.mock.lastCall[0].shortCircuit([{ name: 'get_supplier_product_stock', result: { ...comparison, found: false } }])).toContain('Game was not found');
   await expect(agent.handleQuery('')).rejects.toMatchObject({ status: 400 });
   expect(buildSupplierSystemPrompt()).toContain('GROUNDING_RULES');
 });
@@ -46,24 +46,24 @@ it('uses injected models and formats tool results without trusting generated num
 it('formats product comparisons, totals, empty catalogs, ambiguities and offline warnings', () => {
   const format = (name, result) => formatSupplierReply([{ name, result }]);
   expect(format('get_supplier_product_stock', comparison)).toContain('None (all suppliers out of stock)');
-  expect(format('compare_supplier_stocks', { ...comparison, fastestDelivery: 'North' })).toContain('Fastest delivery with stock available: North');
+  expect(format('compare_supplier_stocks', { ...comparison, fastestDelivery: 'North' })).toContain('Shortest listed lead time with stock: North');
   const incomplete = { ...comparison, comparisonComplete: false, message: 'Incomplete', suppliers: [{ supplier: 'North', reachable: false, error: 'offline' }, { supplier: 'South', reachable: true, found: false, message: 'Ambiguous', ambiguous: true, matches: ['One', 'Two'] }] };
   expect(format('get_supplier_product_stock', incomplete)).toContain('Options: One, Two');
   incomplete.suppliers[1].ambiguous = false; expect(format('get_supplier_product_stock', incomplete)).not.toContain('Options:');
-  expect(format('list_supplier_inventories', { complete: true, suppliers: [supplier] })).toContain('Out of Stock: Game');
+  expect(format('list_supplier_inventories', { complete: true, suppliers: [supplier] })).toContain('Game: 0 units (Out of Stock)');
   const full = { complete: true, suppliers: [{ ...supplier, outOfStockItems: [], products: [] }], overallStockLeader: 'North', comparisons: [comparison] };
   expect(format('compare_supplier_stocks', full)).toContain('Out of Stock: None');
   full.complete = false; full.overallStockLeader = null; full.suppliers = [{ supplier: 'South', reachable: false, error: 'offline' }];
-  expect(format('compare_supplier_stocks', full)).toContain('Not computed (supplier data incomplete)');
+  expect(format('compare_supplier_stocks', full)).toContain('No overall winner could be verified');
   expect(format('list_supplier_inventories', full)).toContain('unavailable catalogs are not counted as zero stock');
   expect(format('unknown', {})).toBe(''); expect(formatSupplierReply([])).toBe('');
   expect(formatSupplierReply([{ name: 'get_supplier_product_stock', result: comparison }, { name: 'compare_supplier_stocks', result: comparison }])).toBe(format('get_supplier_product_stock', comparison));
   const filtered = format('list_supplier_inventories', { complete: true, filterStatus: 'in_stock', suppliers: [{ ...supplier, products: [], matchedProductCount: 0, averageWholesalePrice: null, averageLeadTimeDays: null }] });
   expect(filtered).toContain('Summary counts and averages describe the full catalog'); expect(filtered).toContain('No catalog quotes'); expect(filtered).not.toContain('Out of Stock: Game');
   expect(format('list_supplier_inventories', { complete: true, filterStatus: 'out_of_stock', suppliers: [{ ...supplier, matchedProductCount: 1 }] })).toContain('Showing Out of Stock: 1');
-  expect(format('compare_supplier_stocks', { ...comparison, metric: 'price', metricLeader: 'North' })).toContain('Requested metric: wholesale price; leader: North');
-  expect(format('compare_supplier_stocks', { ...comparison, metric: 'lead_time', metricLeader: null })).toContain('no eligible supplier');
-  expect(format('compare_supplier_stocks', { complete: true, metric: 'price', overallLeader: 'North', overallPriceLeader: 'North', overallFastestDelivery: 'North', overallStockLeader: 'North', suppliers: [supplier], comparisons: [] })).toContain('Requested catalog metric: wholesale price; leader: North');
+  expect(format('compare_supplier_stocks', { ...comparison, metric: 'price', metricLeader: 'North' })).toContain('Lowest wholesale quote: North');
+  expect(format('compare_supplier_stocks', { ...comparison, metric: 'lead_time', metricLeader: null })).toContain('None (all suppliers out of stock)');
+  expect(format('compare_supplier_stocks', { complete: true, metric: 'price', overallLeader: 'North', overallPriceLeader: 'North', overallFastestDelivery: 'North', overallStockLeader: 'North', suppliers: [supplier], comparisons: [] })).toContain('Lowest average wholesale quote: North');
 });
 it('states unsupported supplier data limits directly or alongside verified stock results', async () => {
   const agentRunner = { run: vi.fn().mockResolvedValue({ reply: 'verified stock', toolsUsed: [] }) };

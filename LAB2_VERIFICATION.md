@@ -107,3 +107,15 @@ For a real outage, the task-owned Apex Node process was stopped. The launcher ke
 - All task-owned app processes were stopped after verification; PostgreSQL and Ollama were left as they were.
 
 To start the completed app: `npm start`, then open http://localhost:5173. For repeatable live checks: `node --env-file=.env scripts/verify-lab2.js --chat`.
+
+## Simple grounded supplier revision ? 2026-11-30
+
+This revision supersedes the earlier supplier phrasing and hybrid synthesis behavior described above. Lab 2 PLAN.md now documents the simpler flow: the Router owns routing and natural conversation, Supplier selects tools at temperature 0, and code formats requested facts through the existing runner short-circuit hook. Router conversation uses 0.25 with no tools or historical stock facts. Hybrid answers directly join labeled worker replies without a model merge. The separate supplier phrasing module was removed.
+
+Validation:
+
+- Backend coverage: 80 tests across 15 files passed; statements 100%, branches 99.39%, functions 100%, lines 100%. Regression tests cover requested fields, priority clarification, ties, empty catalogs, missing titles, outages, unsupported data, conversation fallbacks/cancellation, and direct hybrid composition.
+- Five-service local startup passed. Registry/model health, read-only supplier APIs, normalized lookup, totals, averages, ties, partial-source behavior, backend reachability, input validation, and UI HTTP 200 passed.
+- Live Ollama/SSE checks passed for missing Minecraft; GTA 6 stock (40 vs 75, Vanguard lead, gap 35); Elden Ring wholesale quotes ($39.99 vs $38.50, Vanguard lower); Elden Ring listed lead times (2 vs 4 days, Apex shorter); unspecified best-supplier clarification; a natural greeting with no worker/tool routes; and the combined GTA 6 store/supplier answer with the correct combined status sequence. Stock-only and price-only responses omitted unrelated fields.
+- No deep frontend tests were run. Frontend, inventory-be, inventoryAgent, guardrails, and the shared runner were preserved. Root .env and .gitignore were preserved. No commit or push was performed.
+- All app processes started for this verification were stopped; HTTP probes confirmed ports 4001, 4002, 4003, 4004, and 5173 were closed.

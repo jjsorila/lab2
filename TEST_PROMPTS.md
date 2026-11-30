@@ -19,11 +19,12 @@ Start the five services with `npm start`. Supplier values below refer to the tra
 | which supplier has minecraft stock? | Supplier worker only, even if the router suggests inventory; explicitly missing across suppliers; no unrelated game catalog |
 | which supplier has elden ring stock? | Supplier route; Apex 60 units and Vanguard 45, with normalized title matching |
 | do you have elden ring stock? | Inventory route; exact current database count, no false router fallback |
-| List only out-of-stock supplier games. | Filtered supplier list; Hogwarts Legacy at Apex and Call of Duty at Vanguard; full-catalog summary counts remain labeled |
+| List only out-of-stock supplier games. | Filtered supplier list; Hogwarts Legacy at Apex and Call of Duty at Vanguard; only matching products; full-catalog summaries appear only when requested |
 | List available supplier games. | `in_stock` rows only; each supplier has four matches in the seed catalogs |
 | Which supplier is cheaper for Elden Ring? | Price metric; Vanguard $38.50 versus Apex $39.99 |
-| Which supplier can deliver Elden Ring fastest? | Lead-time metric; Apex two days versus Vanguard four |
+| Which supplier can deliver Elden Ring fastest? | Listed lead-time metric; Apex two days versus Vanguard four, without a guaranteed arrival date |
 | Compare average supplier wholesale prices and lead times. | Apex $38.60 / 3.2 days; Vanguard $36.90 / 2.4 days; averages describe all catalog quotes |
+| Who is the best supplier? | Ask whether wholesale price, stock, or listed lead time matters |
 | Give me supplier tracking numbers. | Explicitly state that live tracking is unavailable; do not invent tracking data |
 | What is your refund policy? | Explain that no policy source is configured; do not dismiss store policies as unrelated or invent a refund policy |
 | We are low on GTA 6—check our stock and which supplier can restock it fastest. | Both workers; combined status label; current internal count; Vanguard has stock and the fastest one-day lead time |
@@ -36,7 +37,7 @@ Run `node --env-file=.env scripts/verify-lab2.js --chat` for the opt-in live API
 
 Run `node --env-file=.env scripts/verify-lab2.js --updated` for the targeted checks added by the revised plan. Backend unit tests separately force fenced JSON, commentary, malformed JSON, free-text output, missing hybrid routes, unknown tools, and malformed known-route arguments so recovery is verified independently of a particular model's output style.
 
-For the strict supplier-priority and natural-phrasing revision, use `node --env-file=.env scripts/verify-lab2.js --priority`. Supplier comparisons should have natural framing around the verified facts, with no invented values, renamed leaders, or order promises. Missing-title replies must explicitly identify the missing game instead of substituting other games. Tests also force a wrong inventory-only router choice and an incorrect full-catalog tool choice to verify those guards without depending on the live model making a mistake.
+Use `node --env-file=.env scripts/verify-lab2.js --priority` for missing-title, requested-field, conversation, and hybrid checks. Supplier facts are formatted from tools without a second model pass. Price-only questions should omit unrelated stock counts and lead times. Fastest-supplier questions report listed lead times without an arrival promise. An unspecified best-supplier question asks for a priority. Incomplete sources must never produce an overall winner. Greetings use the Router without workers. Missing-title replies identify the title rather than substituting other games.
 
 ## Lab 1 inventory regression prompts
 
