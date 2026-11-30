@@ -6,42 +6,77 @@ Keep the existing multi-agent Router architecture and make supplier replies simp
 
 Follow CONSTITUTION.md for the Node ESM workspaces, Sequelize/PostgreSQL, local Ollama, one root .env, registry/strategy factories, dynamic SSE status, and backend-only coverage. Preserve the user's existing environment-file tracking choice.
 
-## 1. Architecture overview
+## 1. Architecture Overview (Multi-Agent Router Pattern)
 
-Request flow: React UI -> Router Agent -> Inventory Agent, Supplier Agent, or both -> labeled answer.
+Lab 2 extends the Lab 1 single-agent foundation with a **Router Agent** that delegates to the **Inventory Agent**, **Supplier Agent**, or both in parallel. Internal inventory stays in PostgreSQL through Sequelize; external wholesale catalogs come from two local, read-only supplier APIs. Verified facts return to the same React portal with live agent/model status badges.
 
-```mermaid
-flowchart TD
-    User[User] --> UI[React portal - port 5173]
-    UI -->|POST /api/chat and GET /api/health| Router
-
-    subgraph Manager[Express manager - port 4002]
-        Router[Router Agent and agentRegistry]
-        Inventory[Inventory Agent]
-        Supplier[Supplier Agent]
-        InventoryTools[Inventory tools and client]
-        SupplierTools[Supplier scope, tools, and client]
-        Router -->|Internal store questions| Inventory
-        Router -->|External supplier questions| Supplier
-        Inventory --> InventoryTools
-        Supplier --> SupplierTools
-    end
-
-    InventoryTools -->|HTTP| Backend[Inventory backend - port 4001]
-    Backend --> ORM[Sequelize repositories]
-    ORM --> DB[(PostgreSQL)]
-    SupplierTools -->|Selected sources only| Apex[Apex Supply API - port 4003]
-    SupplierTools -->|Selected sources only| Vanguard[Vanguard Wholesale API - port 4004]
-    Apex --> ApexJSON[apex-supply.json]
-    Vanguard --> VanguardJSON[vanguard-wholesale.json]
-
-    Router -.-> Ollama[Local Ollama - port 11434]
-    Inventory -.-> Ollama
-    Supplier -.-> Ollama
-    Router -->|SSE status and final reply| UI
+```text
++-----------------------------------------------------------------------------+
+|  User                                                                       |
+|  "Check our GTA 6 stock and the fastest supplier."                          |
++-----------------------------------------------------------------------------+
+                                       |
+                                       v
++-----------------------------------------------------------------------------+
+|  Inventory Web Portal (inventory-fe :5173)                                  |
+|  - No hardcoded agent/model names                                           |
+|  - Reads /api/health and renders live SSE status badges                     |
++-----------------------------------------------------------------------------+
+                                       | GET /api/health
+                                       | POST /api/chat (SSE)
+                                       v
++-----------------------------------------------------------------------------+
+|  OLLAMA MIDDLE TIER (inventory-manager :4002)                               |
+|  node --watch --watch-path=. --watch-path=../.env                           |
+|       --env-file=../.env src/server.js                                      |
+|                                                                             |
+|                    +---------------------------------+                      |
+|                    | Router Agent + agentRegistry    |                      |
+|                    | [ process.env.ROUTER_MODEL ]    |                      |
+|                    +----------------+----------------+                      |
+|                                     |                                       |
+|                   +-----------------+------------------+                    |
+|                   |                                    |                    |
+|                   v                                    v                    |
+|   +-------------------------------+   +-------------------------------+     |
+|   | Inventory Agent (SLM)         |   | Supplier Agent (SLM)          |     |
+|   | [ INVENTORY_MODEL ]           |   | [ SUPPLIER_MODEL ]            |     |
+|   +---------------+---------------+   +---------------+---------------+     |
+|                   |                                    |                    |
+|                   +-----------------+------------------+                    |
+|                                     v                                       |
+|                    +---------------------------------+                      |
+|                    | agentRunner.js + guardrails.js  |                      |
+|                    | Registered tools per worker     |                      |
+|                    +---------------------------------+                      |
+|                                                                             |
+|   Inventory tools + HTTP client       Supplier scope + tools + client       |
+|   -> Internal stock / retail prices   -> Selected supplier catalogs only    |
++-----------------------------------------------------------------------------+
+                  |                                    |
+                  v                                    v
++-----------------------------------+   +-----------------------------------+
+| Inventory-BE (:4001)              |   | Read-only json-server APIs        |
+| Sequelize ORM + repositories      |   | Apex Supply (:4003)               |
++-----------------+-----------------+   | Vanguard Wholesale (:4004)        |
+                  |                     +-----------------+-----------------+
+                  v                                       |
++-----------------------------------+                     v
+| PostgreSQL                        |   +-----------------------------------+
+| Configured DB_NAME (inventory_db)  |   | suppliers/apex-supply.json        |
++-----------------------------------+   | suppliers/vanguard-wholesale.json |
+                                        +-----------------------------------+
 ```
 
 Ports shown are defaults configured through the single root `.env`. Ollama supplies model inference; database and supplier facts come from the data services through registered tools.
+
+### Model Strategy & Simple Response Ownership (Swappable via Root `.env`)
+
+- **Router Agent:** `ROUTER_MODEL` defaults to `qwen2.5:3b`; owns routing and natural conversation.
+- **Inventory Agent:** `INVENTORY_MODEL` defaults to `llama3.2:3b`; preserves the existing Lab 2 inventory strategy.
+- **Supplier Agent:** `SUPPLIER_MODEL` defaults to `llama3.2:3b`; uses scoped supplier tools and code-formatted facts.
+- **Local inference:** All agents use the shared Ollama service (default `http://localhost:11434`). Change each model independently in root `.env` to an installed tool-capable model.
+- **Response ownership:** The Router handles conversation; tools and application code supply facts. Hybrid replies join labeled worker results directly without another model synthesis call.
 
 ### How a request is answered
 
