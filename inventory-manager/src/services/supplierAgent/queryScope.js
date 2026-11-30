@@ -1,8 +1,14 @@
 import { normalizeProductName } from '../supplierClientService.js';
-export function requestedSupplierProduct(query) {
+export function requestedSuppliers(query, supplierNames) {
+  const normalized = normalizeProductName(query);
+  return supplierNames.filter((name) => normalized.includes(normalizeProductName(name)));
+}
+export function requestedSupplierProduct(query, supplierNames = []) {
+  for (const name of supplierNames) query = query.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
+  query = query.replace(/\s+(?:from|at|by|through|with|across|between)\s*(?:and\s*)?[?.!]*$/i, '').trim();
   const quoted = query.match(/["“]([^"”]+)["”]/);
   const match = quoted || query.match(/\b(?:has|have|carry|sell)\s+(.+?)(?:\s+(?:in\s+)?stock|\s+available|[?!]|$)/i)
-    || query.match(/\b(?:for|about|stock of|price of)\s+(.+?)(?:[?!]|$)/i)
+    || query.match(/\b(?:for|about|stock of|price of|prices of|lead time of)\s+(.+?)(?:[?!]|$)/i)
     || query.match(/\bcompare\s+(.+?)(?:\s+(?:stock|prices?|across|between|at)|[?!]|$)/i)
     || query.match(/\b(?:low on|restock)\s+(.+?)(?:[—–,;!?]|\s+(?:from|stock)|$)/i)
     || query.match(/^\s*(.+?)\s+(?:stock|availability|wholesale prices?)\b/i);

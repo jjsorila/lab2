@@ -16,6 +16,9 @@ Start the five services with `npm start`. Supplier values below refer to the tra
 | Compare suppliers for Rainbow Six | Stock 25, quote $18.00, lead time 2 days at both; all rankings Tie |
 | List supplier inventories | Both complete catalogs, exact wholesale prices, lead times, and totals |
 | Do suppliers have Minecraft? | Explicitly missing from reachable catalogs; no invented quotes or stock |
+| List all supplies from Apex Supply | Only Apex catalog items; no Vanguard section or cross-supplier ranking |
+| What is the price of Elden Ring at Apex Supply? | Only Apex; wholesale $39.99; title remains found across equivalent wording |
+| Tell me whether hogwartslegacy is available from Apex Supply. | Found at Apex with zero units, labeled Out of Stock |
 | which supplier has minecraft stock? | Supplier worker only, even if the router suggests inventory; explicitly missing across suppliers; no unrelated game catalog |
 | which supplier has elden ring stock? | Supplier route; Apex 60 units and Vanguard 45, with normalized title matching |
 | do you have elden ring stock? | Inventory route; exact current database count, no false router fallback |

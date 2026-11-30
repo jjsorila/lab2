@@ -23,7 +23,7 @@ it('scopes facts to the requested title and prefers a comparison over duplicate 
 });
 it('selects tools once at zero temperature and renders only requested stock facts', async () => {
   const ollamaService = { chat: vi.fn().mockResolvedValue({ content: '999 invented units', tool_calls: [{ function: { name: 'get_supplier_product_stock', arguments: { productName: 'Game' } } }] }) };
-  const tools = createSupplierTools({ supplierClient: { getSupplierProductStock: vi.fn().mockResolvedValue(found) } });
+  const tools = createSupplierTools({ supplierClient: { listSupplierInventories: vi.fn().mockResolvedValue({ suppliers: [] }), getSupplierProductStock: vi.fn().mockResolvedValue(found) } });
   const agent = createSupplierAgentService({ model: 'worker', ollamaService, tools });
   const result = await agent.handleQuery('Which supplier has Game stock?');
   expect(result.shortCircuited).toBe(true);

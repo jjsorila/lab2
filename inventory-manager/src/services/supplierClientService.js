@@ -89,6 +89,10 @@ export function createSupplierClientService({ fetchImpl = fetch, suppliers = cre
     return { complete: results.every((item) => item.reachable), suppliers: results };
   }
   return {
+    forSuppliers(names) {
+      const selected = suppliers.filter((supplier) => names.some((name) => normalizeProductName(name) === normalizeProductName(supplier.name)));
+      return createSupplierClientService({ fetchImpl, suppliers: selected, timeoutMs });
+    },
     async listSupplierInventories(filterStatus, signal) {
       if (filterStatus instanceof AbortSignal) { signal = filterStatus; filterStatus = undefined; }
       if (filterStatus !== undefined && !['in_stock', 'out_of_stock'].includes(filterStatus)) throw new Error('filterStatus must be in_stock or out_of_stock.');

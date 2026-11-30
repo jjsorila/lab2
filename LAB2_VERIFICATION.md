@@ -119,3 +119,11 @@ Validation:
 - Live Ollama/SSE checks passed for missing Minecraft; GTA 6 stock (40 vs 75, Vanguard lead, gap 35); Elden Ring wholesale quotes ($39.99 vs $38.50, Vanguard lower); Elden Ring listed lead times (2 vs 4 days, Apex shorter); unspecified best-supplier clarification; a natural greeting with no worker/tool routes; and the combined GTA 6 store/supplier answer with the correct combined status sequence. Stock-only and price-only responses omitted unrelated fields.
 - No deep frontend tests were run. Frontend, inventory-be, inventoryAgent, guardrails, and the shared runner were preserved. Root .env and .gitignore were preserved. No commit or push was performed.
 - All app processes started for this verification were stopped; HTTP probes confirmed ports 4001, 4002, 4003, 4004, and 5173 were closed.
+
+## Supplier scope and reliable title lookup ? 2026-11-30
+
+Explicit supplier names now bind the client before fetching and comparison; Apex-only requests cannot display Vanguard or be affected by a Vanguard outage. Explicit catalog listings execute the listing tool directly. Game mentions are resolved against actual selected catalog names/SKUs with word boundaries and normalized spacing/punctuation/case, then clear lookup arguments are bound to the requested canonical title. Supplier names and trailing source phrases are removed from title extraction. Zero stock remains a found product.
+
+- Backend checks: 94 tests across 16 files passed. Coverage: statements 100%, branches 99.14%, functions 100%, lines 100%. Regression tests cover every game in both supplier fixtures across two question styles, intentionally wrong model arguments and misleading previous missing-game replies, single/both-source scope, outage isolation, filtered listings, SKU lookup, number boundaries, and cancellation.
+- Live five-service/API/SSE checks passed, including the exact request ?List all supplies from Apex Supply? returning only Apex; Elden Ring at Apex returning $39.99; and compact ?hogwartslegacy? at Apex returning 0 units (Out of Stock), rather than not found. Basic startup/health/supplier API checks also passed.
+- No frontend changes or deep frontend tests. All verification app processes were stopped; ports 4001, 4002, 4003, 4004, and 5173 were confirmed closed.

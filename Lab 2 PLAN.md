@@ -48,6 +48,10 @@ Registered tools:
 2. compare_supplier_stocks(productName?, metric?): product or catalog comparison; metric can select stock, price, or lead_time. Product results include stockLeader, stockGap, priceLeader, and fastestDelivery. Catalog results include totals, counts, averages, overall leaders, and per-product comparisons.
 3. list_supplier_inventories(filterStatus?): list all products or only in_stock/out_of_stock items. Summary counts and averages describe the full catalog; filtered matching counts describe the displayed subset.
 
+A request naming one configured supplier must query and display only that supplier. Requests naming both suppliers retain both. Bind this source scope in code before fetching so another supplier cannot leak into the answer or affect completeness/leader calculations. Explicit catalog listings use the listing tool directly.
+
+Resolve game mentions against the actual selected supplier catalogs, including spacing, punctuation, case, and SKU variants. Use a unique catalog match as the canonical title and bind clear product requests to that title so model-written tool arguments cannot replace it. Retain explicit missing-title lookups, ambiguous/multiple-title handling, and cancellation. Never invent a title alias.
+
 Normalize Unicode, punctuation, spacing, and case. Prefer exact SKU/name matches; ambiguous partial matches ask for the product or SKU. A clear named-title request requires a lookup for that title even if the model selected a catalog tool. Scope displayed results to the title; do not substitute unrelated games when it is absent.
 
 Missing, zero stock, and unavailable are different:

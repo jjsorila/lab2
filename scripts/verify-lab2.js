@@ -38,9 +38,13 @@ await json(`${backend}/api/products/summary`);
 assert.equal((await fetch(`${manager}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: '' }) })).status, 400);
 assert.equal((await fetch(`http://127.0.0.1:${process.env.INVENTORY_FE_PORT || 5173}`)).status, 200);
 console.log('PASS: five-service startup, registry health, read-only supplier APIs, normalized lookup, totals, ties, partial outage, input validation, and UI HTTP response.');
-if (!process.argv.includes('--chat') && !process.argv.includes('--updated') && !process.argv.includes('--priority')) process.exit();
+if (!process.argv.includes('--chat') && !process.argv.includes('--updated') && !process.argv.includes('--priority') && !process.argv.includes('--scope')) process.exit();
 const elden = (await json(`${backend}/api/products/search?name=elden%20ring`)).find((item) => item.name === 'Elden Ring');
-const cases = process.argv.includes('--priority') ? [
+const cases = process.argv.includes('--scope') ? [
+  { query: 'List all supplies from Apex Supply', routes: ['delegate_to_supplier_agent'], fragments: [suppliers[0].name, 'GTA 6', 'Elden Ring', 'Hogwarts Legacy', 'Rainbow Six', 'Call of Duty'], exclude: [suppliers[1].name] },
+  { query: 'What is the price of Elden Ring at Apex Supply?', routes: ['delegate_to_supplier_agent'], fragments: ['Elden Ring', '$39.99'], exclude: [suppliers[1].name, 'not found'] },
+  { query: 'Tell me whether hogwartslegacy is available from Apex Supply.', routes: ['delegate_to_supplier_agent'], fragments: ['Hogwarts Legacy', '0 units (Out of Stock)'], exclude: [suppliers[1].name, 'not found'] }
+] : process.argv.includes('--priority') ? [
   { query: 'which supplier has minecraft stock?', routes: ['delegate_to_supplier_agent'], fragments: [], missing: 'minecraft', exclude: totals.suppliers.flatMap((supplier) => supplier.products.map((item) => item.name)) },
   { query: 'Which supplier has more GTA 6 stock?', routes: ['delegate_to_supplier_agent'], fragments: ['GTA 6', '40 units', '75 units', suppliers[1].name], exclude: ['$', 'days', 'SKU:'] },
   { query: 'Which supplier is cheaper for Elden Ring?', routes: ['delegate_to_supplier_agent'], fragments: ['$39.99', '$38.50', `Lowest wholesale quote: ${suppliers[1].name}`], exclude: ['units', 'days'] },

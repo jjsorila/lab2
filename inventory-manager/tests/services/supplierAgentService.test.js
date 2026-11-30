@@ -75,7 +75,7 @@ it('states unsupported supplier data limits directly or alongside verified stock
 it('uses the unchanged runner short-circuit hook for outages before a second model pass', async () => {
   const result = { ...comparison, complete: false, comparisonComplete: false, message: 'Comparison incomplete', suppliers: [{ supplier: 'North', reachable: false, error: 'offline' }] };
   const ollamaService = { chat: vi.fn().mockResolvedValue({ tool_calls: [{ function: { name: 'compare_supplier_stocks', arguments: {} } }] }) };
-  const tools = createSupplierTools({ supplierClient: { compareSupplierStocks: vi.fn().mockResolvedValue(result) } });
+  const tools = createSupplierTools({ supplierClient: { listSupplierInventories: vi.fn().mockResolvedValue({ suppliers: [] }), compareSupplierStocks: vi.fn().mockResolvedValue(result) } });
   const agent = createSupplierAgentService({ model: 'worker', tools, agentRunner: createAgentRunnerService({ ollamaService }) });
   expect(await agent.handleQuery('supplier stock')).toMatchObject({ shortCircuited: true, reply: expect.stringContaining('unavailable') });
   expect(ollamaService.chat).toHaveBeenCalledTimes(1);
