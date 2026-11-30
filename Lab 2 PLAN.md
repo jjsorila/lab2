@@ -6,9 +6,52 @@ Keep the existing multi-agent Router architecture and make supplier replies simp
 
 Follow CONSTITUTION.md for the Node ESM workspaces, Sequelize/PostgreSQL, local Ollama, one root .env, registry/strategy factories, dynamic SSE status, and backend-only coverage. Preserve the user's existing environment-file tracking choice.
 
-## 1. Architecture and responsibilities
+## 1. Architecture overview
 
 Request flow: React UI -> Router Agent -> Inventory Agent, Supplier Agent, or both -> labeled answer.
+
+```mermaid
+flowchart TD
+    User[User] --> UI[React portal - port 5173]
+    UI -->|POST /api/chat and GET /api/health| Router
+
+    subgraph Manager[Express manager - port 4002]
+        Router[Router Agent and agentRegistry]
+        Inventory[Inventory Agent]
+        Supplier[Supplier Agent]
+        InventoryTools[Inventory tools and client]
+        SupplierTools[Supplier scope, tools, and client]
+        Router -->|Internal store questions| Inventory
+        Router -->|External supplier questions| Supplier
+        Inventory --> InventoryTools
+        Supplier --> SupplierTools
+    end
+
+    InventoryTools -->|HTTP| Backend[Inventory backend - port 4001]
+    Backend --> ORM[Sequelize repositories]
+    ORM --> DB[(PostgreSQL)]
+    SupplierTools -->|Selected sources only| Apex[Apex Supply API - port 4003]
+    SupplierTools -->|Selected sources only| Vanguard[Vanguard Wholesale API - port 4004]
+    Apex --> ApexJSON[apex-supply.json]
+    Vanguard --> VanguardJSON[vanguard-wholesale.json]
+
+    Router -.-> Ollama[Local Ollama - port 11434]
+    Inventory -.-> Ollama
+    Supplier -.-> Ollama
+    Router -->|SSE status and final reply| UI
+```
+
+Ports shown are defaults configured through the single root `.env`. Ollama supplies model inference; database and supplier facts come from the data services through registered tools.
+
+### How a request is answered
+
+1. The UI sends the question and recent conversation history to the manager.
+2. The Router answers conversational requests directly or selects Inventory, Supplier, or both from `agentRegistry`.
+3. The selected workers read their data sources. Supplier requests bind named suppliers and resolve game titles against their catalogs before executing lookups; explicit catalog listings use the listing tool directly.
+4. Backend code computes comparisons and formats verified facts. The shared runner's `shortCircuit` hook returns Supplier results without a model rewriting pass.
+5. A single-worker reply returns directly. For a hybrid request, workers run in parallel and the Router joins their labeled replies. SSE events update the UI badge and deliver the answer.
+
+### Agent responsibilities
 
 - Router Agent owns routing, greetings, thanks, and questions about what the app can do. Supplier Agent does not become a second router.
 - Inventory Agent handles internal store stock and prices. Reuse inventory-be, inventoryAgent/, guardrails.js, and agentRunner.js unchanged from this Lab 2 foundation.
